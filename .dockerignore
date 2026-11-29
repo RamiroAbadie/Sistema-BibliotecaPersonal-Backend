@@ -1,0 +1,7 @@
+# Solo pom.xml y src/ entran al build
+*
+!pom.xml
+!src/
+# Nunca empaquetar configuración personal con contraseñas
+src/main/resources/application-local.properties
+src/test/

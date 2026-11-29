@@ -5,6 +5,8 @@ import lombok.Data;
 @Data
 public class UbicacionResponse {
     private Long idUbicacion;
-    private String referencia;
+    /** Número de estante dentro de la biblioteca (1 = el de más abajo). */
+    private Integer estante;
+    private Long idBiblioteca;
+    private String biblioteca;
 }
-

@@ -6,4 +6,3 @@ import com.MiBiblioteca.biblioteca.entity.Deseado;
 
 public interface DeseadoRepository extends JpaRepository<Deseado, Long> {
 }
-

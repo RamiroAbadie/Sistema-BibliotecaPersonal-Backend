@@ -1,0 +1,26 @@
+# Override para probar la carga por foto SIN clave ni internet, con un OpenAI falso:
+#   docker compose -f docker-compose.yml -f docker-compose.openai-mock.yml up --build
+# Siempre devuelve el mismo borrador ("El Aleph", Borges). Solo para desarrollo.
+
+services:
+  openai-mock:
+    image: python:3.13.9-alpine@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+    command: ["python", "-u", "/mock/server.py"]
+    environment:
+      MOCK_MODE: ${MOCK_MODE:-ok}
+    volumes:
+      - ./dev/openai-mock:/mock:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    environment:
+      OPENAI_API_KEY: mock-key
+      OPENAI_MODEL: mock-model
+      OPENAI_BASE_URL: http://openai-mock:8000/v1
+    depends_on:
+      openai-mock:
+        condition: service_healthy

@@ -1,17 +1,16 @@
 package com.MiBiblioteca.biblioteca.entity.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
 public class DeseadoRequest {
     @NotBlank(message = "El titulo no puede estar vacio")
-    @NotNull(message = "El titulo no puede ser nulo")
+    @Size(max = 255)
     private String titulo;
 
-    @NotBlank(message = "El autor no puede estar vacio")
-    @NotNull(message = "El autor no puede ser nulo")
+    // Opcional, igual que en la base: se puede desear un libro sin saber el autor
+    @Size(max = 255)
     private String autor;
 }
-

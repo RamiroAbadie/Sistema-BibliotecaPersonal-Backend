@@ -1,0 +1,81 @@
+# Sistema de biblioteca: MySQL + backend (Spring Boot) + frontend (nginx).
+#
+#   cp .env.example .env    # y completar contraseñas (y la clave de OpenAI si se usa)
+#   docker compose up --build
+#
+# Espera los dos repos como carpetas hermanas:
+#   Sistema-BibliotecaPersonal-Backend/   ← este archivo
+#   Sistema-BibliotecaPersonal-Frontend/mi-biblioteca/
+# Se abre en http://localhost:${APP_PORT} y desde el celular en http://<IP-de-esta-PC>:${APP_PORT}
+
+name: biblioteca
+
+services:
+  db:
+    image: mysql:8.4.7@sha256:0426ec38c7a10aa45ba383887df7878f74ee70e2fd589c7b69207f3577901903
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-bibliotecapersonal}
+      MYSQL_USER: ${DB_USER:-biblioteca}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD en .env (copiá .env.example)}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Falta DB_ROOT_PASSWORD en .env (copiá .env.example)}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - biblioteca-db:/var/lib/mysql
+    # Solo accesible desde esta PC (para un cliente como MySQL Workbench). No se expone a la red.
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-3307}:3306"
+    healthcheck:
+      # Por TCP: durante la inicialización MySQL solo escucha por socket, así no da "sano" antes de tiempo
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  backend:
+    build: .
+    image: biblioteca-backend:local
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:mysql://db:3306/${DB_NAME:-bibliotecapersonal}?useUnicode=true&characterEncoding=UTF-8&connectionTimeZone=UTC
+      DB_USER: ${DB_USER:-biblioteca}
+      DB_PASSWORD: ${DB_PASSWORD}
+      # La clave queda solo en el backend: nunca llega al navegador
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      FOTO_MAX_SIZE: ${FOTO_MAX_SIZE:-8MB}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Sin puertos publicados: se accede a través del proxy /api del frontend
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+
+  web:
+    build: ${FRONTEND_DIR:-../Sistema-BibliotecaPersonal-Frontend/mi-biblioteca}
+    image: biblioteca-web:local
+    restart: unless-stopped
+    environment:
+      BACKEND_UPSTREAM: backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    # 0.0.0.0: accesible desde otros dispositivos de la red de la casa
+    ports:
+      - "${APP_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  # Los datos de la biblioteca. Sobrevive a "docker compose down" y a rebuilds.
+  # Solo se borra con "docker compose down -v" (¡no hacerlo sin backup!).
+  biblioteca-db:

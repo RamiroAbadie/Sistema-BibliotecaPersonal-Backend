@@ -1,11 +1,11 @@
 package com.MiBiblioteca.biblioteca.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
-import java.util.List;
-
-@Data
+@Getter
+@Setter
 @Entity
 public class Genero {
 
@@ -15,8 +15,4 @@ public class Genero {
 
     @Column(nullable = false)
     private String descripcion;
-
-    @ManyToMany(mappedBy = "generos")
-    private List<Libro> libros;
 }
-

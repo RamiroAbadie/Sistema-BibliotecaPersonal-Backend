@@ -1,6 +1,7 @@
 package com.MiBiblioteca.biblioteca.controllers;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,7 +16,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/generos")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "http://localhost:5173")
 public class GeneroController {
 
     private final GeneroService generoService;
@@ -27,16 +27,12 @@ public class GeneroController {
 
     @GetMapping("/{id}")
     public ResponseEntity<GeneroResponse> getGeneroById(@PathVariable Long id) {
-        try {
-            return ResponseEntity.ok(generoService.getGeneroById(id));
-        } catch (RuntimeException ex) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(generoService.getGeneroById(id));
     }
 
     @PostMapping
     public ResponseEntity<GeneroResponse> createGenero(@Valid @RequestBody GeneroRequest request) {
-        return ResponseEntity.ok(generoService.createGenero(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(generoService.createGenero(request));
     }
 
     @PutMapping("/{id}")

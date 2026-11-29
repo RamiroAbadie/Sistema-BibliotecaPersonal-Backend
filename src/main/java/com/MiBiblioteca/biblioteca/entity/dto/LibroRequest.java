@@ -1,39 +1,52 @@
 package com.MiBiblioteca.biblioteca.entity.dto;
 
-import lombok.Data;
-
 import java.util.List;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import lombok.Data;
 
+/**
+ * Alta y edición completa de un libro.
+ *
+ * Las relaciones se mandan como lista de elementos que son, cada uno,
+ * una referencia a algo existente (idAutor) o los datos de algo nuevo que se
+ * crea en la misma transacción que el libro. Así el guardado es atómico: si el
+ * libro no se puede guardar, no queda ningún autor/editorial/género huérfano.
+ *
+ * Las mismas reglas están replicadas en el frontend (src/domain/bookRules.js).
+ */
 @Data
 public class LibroRequest {
-    @NotBlank(message = "El titulo no puede estar vacio")
-    @NotNull(message = "El titulo no puede ser nulo")
+
+    public static final int MAX_PAGINAS = 20000;
+
+    @NotBlank(message = "Ingresá el título")
+    @Size(max = 255, message = "El título puede tener hasta 255 caracteres")
     private String titulo;
 
-    @Positive
-    @NotNull(message = "Las paginas no puede ser nulo")
+    @NotNull(message = "Ingresá la cantidad de páginas")
+    @Min(value = 1, message = "Las páginas tienen que ser un número mayor a 0")
+    @Max(value = MAX_PAGINAS, message = "Las páginas no pueden superar " + MAX_PAGINAS)
     private Integer paginas;
 
-    @Positive
-    @NotNull(message = "La ubicacionId no puede ser nulo")
+    @NotNull(message = "Elegí en qué biblioteca y estante va el libro")
     private Long ubicacionId;
 
-    @NotEmpty(message = "Los autoresIds no pueden estar vacios")
-    @NotNull(message = "Los autoresIds no pueden ser nulo")
-    private List<Long> autoresIds;
+    @NotEmpty(message = "Agregá al menos un autor")
+    @Size(max = 20, message = "Hasta 20 autores por libro")
+    private List<@Valid @NotNull AutorInput> autores;
 
-    @NotEmpty(message = "Los generosIds no pueden estar vacios")
-    @NotNull(message = "Los generosIds no pueden ser nulo")
-    private List<Long> generosIds;
+    @NotEmpty(message = "Agregá al menos un género")
+    @Size(max = 20, message = "Hasta 20 géneros por libro")
+    private List<@Valid @NotNull GeneroInput> generos;
 
-    @NotEmpty(message = "Los editorialesIds no pueden estar vacios")
-    @NotNull(message = "Las editorialesIds no pueden ser nulo")
-    private List<Long> editorialesIds;
+    @NotEmpty(message = "Agregá al menos una editorial")
+    @Size(max = 20, message = "Hasta 20 editoriales por libro")
+    private List<@Valid @NotNull EditorialInput> editoriales;
 
+    /** Opcional. Identificador único del borrador para que un doble envío no duplique el libro. */
+    @Size(max = 64)
+    @Pattern(regexp = "[A-Za-z0-9-]*", message = "clientRequestId inválido")
+    private String clientRequestId;
 }
-

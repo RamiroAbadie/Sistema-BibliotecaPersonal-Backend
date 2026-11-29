@@ -1,13 +1,14 @@
 package com.MiBiblioteca.biblioteca.entity;
 
-import jakarta.persistence.GenerationType;
-
+import java.util.ArrayList;
 import java.util.List;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
-@Data
+@Getter
+@Setter
 @Entity
 public class Usuario {
 
@@ -24,9 +25,8 @@ public class Usuario {
         joinColumns = @JoinColumn(name = "id_usuario"),
         inverseJoinColumns = @JoinColumn(name = "id_libro")
     )
-    private List<Libro> librosLeidos;
+    private List<Libro> librosLeidos = new ArrayList<>();
 
     @OneToMany(mappedBy = "usuario", cascade = CascadeType.ALL)
-    private List<Deseado> listaDeseados;
+    private List<Deseado> listaDeseados = new ArrayList<>();
 }
-

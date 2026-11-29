@@ -1,11 +1,11 @@
 package com.MiBiblioteca.biblioteca.entity;
 
-import jakarta.persistence.GenerationType;
-
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
-@Data
+@Getter
+@Setter
 @Entity
 public class Deseado {
 
@@ -16,10 +16,9 @@ public class Deseado {
     @Column(nullable = false)
     private String titulo;
 
-    @Column
-    private String autor; // Opcional
+    private String autor; // Opcional: texto libre, puede no estar catalogado
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "id_usuario")
     private Usuario usuario;
 }

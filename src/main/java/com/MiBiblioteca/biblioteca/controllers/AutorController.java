@@ -1,6 +1,7 @@
 package com.MiBiblioteca.biblioteca.controllers;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,7 +16,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/autores")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "http://localhost:5173")
 public class AutorController {
 
     private final AutorService autorService;
@@ -27,16 +27,12 @@ public class AutorController {
 
     @GetMapping("/{id}")
     public ResponseEntity<AutorResponse> getAutorById(@PathVariable Long id) {
-        try {
-            return ResponseEntity.ok(autorService.getAutorById(id));
-        } catch (RuntimeException ex) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(autorService.getAutorById(id));
     }
 
     @PostMapping
     public ResponseEntity<AutorResponse> createAutor(@Valid @RequestBody AutorRequest request) {
-        return ResponseEntity.ok(autorService.createAutor(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(autorService.createAutor(request));
     }
 
     @PutMapping("/{id}")

@@ -1,13 +1,13 @@
 package com.MiBiblioteca.biblioteca.entity;
 
-import jakarta.persistence.*;
-import lombok.Data;
-
-import java.util.List;
-
 import com.MiBiblioteca.biblioteca.enums.Sexo;
 
-@Data
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
 @Entity
 public class Autor {
 
@@ -18,14 +18,14 @@ public class Autor {
     @Column(nullable = false)
     private String nombre;
 
+    /**
+     * Nullable en la base solo por el autor comodín "Sin autor" cargado a mano.
+     * Por API es obligatorio (AutorRequest y altas desde el formulario de libro).
+     */
     @Enumerated(EnumType.STRING)
-    @Column
-    private Sexo sexo; // puede ser null (Solo para autor "Sin autor")
+    private Sexo sexo;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "idPais", nullable = false)
     private Pais pais;
-
-    @ManyToMany(mappedBy = "autores")
-    private List<Libro> libros;
 }

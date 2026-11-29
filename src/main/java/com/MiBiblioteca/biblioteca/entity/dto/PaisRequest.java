@@ -1,12 +1,12 @@
 package com.MiBiblioteca.biblioteca.entity.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
 public class PaisRequest {
     @NotBlank(message = "El nombre no puede estar vacio")
-    @NotNull(message = "El nombre no puede ser nulo")
+    @Size(max = 255)
     private String nombre;
 }

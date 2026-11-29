@@ -1,11 +1,11 @@
 package com.MiBiblioteca.biblioteca.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
-import java.util.List;
-
-@Data
+@Getter
+@Setter
 @Entity
 public class Pais {
 
@@ -15,11 +15,4 @@ public class Pais {
 
     @Column(nullable = false)
     private String nombre;
-
-    @OneToMany(mappedBy = "pais")
-    private List<Autor> autores;
-
-    @OneToMany(mappedBy = "pais")
-    private List<Editorial> editoriales;
 }
-

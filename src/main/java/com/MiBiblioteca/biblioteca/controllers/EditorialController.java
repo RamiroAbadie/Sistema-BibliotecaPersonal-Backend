@@ -2,8 +2,8 @@ package com.MiBiblioteca.biblioteca.controllers;
 
 import java.util.List;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,7 +23,6 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/editoriales")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "http://localhost:5173")
 public class EditorialController {
 
     private final EditorialService editorialService;
@@ -35,16 +34,12 @@ public class EditorialController {
 
     @GetMapping("/{id}")
     public ResponseEntity<EditorialResponse> getEditorialById(@PathVariable Long id) {
-        try {
-            return ResponseEntity.ok(editorialService.getEditorialById(id));
-        } catch (RuntimeException ex) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(editorialService.getEditorialById(id));
     }
 
     @PostMapping
     public ResponseEntity<EditorialResponse> createEditorial(@Valid @RequestBody EditorialRequest request) {
-        return ResponseEntity.ok(editorialService.createEditorial(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(editorialService.createEditorial(request));
     }
 
     @PutMapping("/{id}")

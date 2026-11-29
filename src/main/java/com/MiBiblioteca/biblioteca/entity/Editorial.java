@@ -1,11 +1,11 @@
 package com.MiBiblioteca.biblioteca.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
-import java.util.List;
-
-@Data
+@Getter
+@Setter
 @Entity
 public class Editorial {
 
@@ -16,11 +16,7 @@ public class Editorial {
     @Column(nullable = false)
     private String nombre;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "idPais", nullable = false)
     private Pais pais;
-
-    @ManyToMany(mappedBy = "editoriales")
-    private List<Libro> libros;
 }
-

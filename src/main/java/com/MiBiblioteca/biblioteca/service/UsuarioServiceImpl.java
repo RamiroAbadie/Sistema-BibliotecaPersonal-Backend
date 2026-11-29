@@ -1,115 +1,72 @@
 package com.MiBiblioteca.biblioteca.service;
 
-import jakarta.transaction.Transactional;
-import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import java.util.List;
+
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.MiBiblioteca.biblioteca.entity.Libro;
 import com.MiBiblioteca.biblioteca.entity.Usuario;
-import com.MiBiblioteca.biblioteca.entity.dto.DeseadoResponse;
-import com.MiBiblioteca.biblioteca.entity.dto.LibroResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.UsuarioRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.UsuarioResponse;
+import com.MiBiblioteca.biblioteca.exceptions.NotFoundException;
 import com.MiBiblioteca.biblioteca.repository.LibroRepository;
 import com.MiBiblioteca.biblioteca.repository.UsuarioRepository;
 import com.MiBiblioteca.biblioteca.service.interfaces.UsuarioService;
+import com.MiBiblioteca.biblioteca.service.mapper.DtoMapper;
+import com.MiBiblioteca.biblioteca.service.mapper.Texto;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
+@RequiredArgsConstructor
 public class UsuarioServiceImpl implements UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final LibroRepository libroRepository;
 
     @Override
-    public UsuarioResponse crearUsuario(@Valid UsuarioRequest request) {
+    public UsuarioResponse crearUsuario(UsuarioRequest request) {
         Usuario usuario = new Usuario();
-        usuario.setNombre(request.getNombre());
-        usuario.setLibrosLeidos(new ArrayList<>());
-        usuario.setListaDeseados(new ArrayList<>());
-
-        Usuario guardado = usuarioRepository.save(usuario);
-        return mapToDto(guardado);
+        usuario.setNombre(Texto.limpiar(request.getNombre()));
+        return DtoMapper.toResponse(usuarioRepository.save(usuario));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<UsuarioResponse> getAllUsuarios() {
-        return usuarioRepository.findAll()
-                .stream()
-                .map(this::mapToDto)
-                .collect(Collectors.toList());
+        return usuarioRepository.findAll().stream().map(DtoMapper::toResponse).toList();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public UsuarioResponse obtenerPorId(Long id) {
-        Usuario usuario = usuarioRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
-        return mapToDto(usuario);
+        return DtoMapper.toResponse(buscarUsuario(id));
     }
 
     @Override
     public UsuarioResponse marcarLibroLeido(Long idUsuario, Long idLibro) {
-        Usuario usuario = usuarioRepository.findById(idUsuario)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
-        Libro libro = libroRepository.findById(idLibro)
-                .orElseThrow(() -> new RuntimeException("Libro no encontrado"));
-
+        Usuario usuario = buscarUsuario(idUsuario);
+        Libro libro = buscarLibro(idLibro);
         if (!usuario.getLibrosLeidos().contains(libro)) {
             usuario.getLibrosLeidos().add(libro);
         }
-
-        return mapToDto(usuarioRepository.save(usuario));
+        return DtoMapper.toResponse(usuario);
     }
 
     @Override
     public UsuarioResponse quitarLibroLeido(Long idUsuario, Long idLibro) {
-        Usuario usuario = usuarioRepository.findById(idUsuario)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
-        Libro libro = libroRepository.findById(idLibro)
-                .orElseThrow(() -> new RuntimeException("Libro no encontrado"));
-
-        usuario.getLibrosLeidos().remove(libro);
-
-        return mapToDto(usuarioRepository.save(usuario));
+        Usuario usuario = buscarUsuario(idUsuario);
+        usuario.getLibrosLeidos().remove(buscarLibro(idLibro));
+        return DtoMapper.toResponse(usuario);
     }
 
-    private UsuarioResponse mapToDto(Usuario usuario) {
-        UsuarioResponse response = new UsuarioResponse();
-        response.setIdUsuario(usuario.getIdUsuario());
-        response.setNombre(usuario.getNombre());
-        response.setLibrosLeidos(
-            usuario.getLibrosLeidos()
-                    .stream()
-                    .map(d -> {
-                        LibroResponse lr = new LibroResponse();
-                        lr.setIdLibro(d.getIdLibro());
-                        lr.setTitulo(d.getTitulo());
-                        lr.setPaginas(d.getPaginas());
-                        lr.setUbicacion(d.getUbicacion().getReferencia());
-                        lr.setAutores(d.getAutores().stream().map(a -> a.getNombre()).toList());
-                        lr.setGeneros(d.getGeneros().stream().map(g -> g.getDescripcion()).toList());
-                        lr.setEditoriales(d.getEditoriales().stream().map(e -> e.getNombre()).toList());
-                        return lr;
-                    }).collect(Collectors.toList())
-        );
-        response.setListaDeseados(
-                usuario.getListaDeseados()
-                        .stream()
-                        .map(d -> {
-                            DeseadoResponse dr = new DeseadoResponse();
-                            dr.setIdDeseado(d.getIdDeseado());
-                            dr.setTitulo(d.getTitulo());
-                            dr.setAutor(d.getAutor());
-                            return dr;
-                        }).collect(Collectors.toList())
-        );
-        return response;
+    private Usuario buscarUsuario(Long id) {
+        return usuarioRepository.findById(id).orElseThrow(() -> new NotFoundException("Usuario no encontrado"));
+    }
+
+    private Libro buscarLibro(Long id) {
+        return libroRepository.findById(id).orElseThrow(() -> new NotFoundException("Libro no encontrado"));
     }
 }
-

@@ -1,6 +1,7 @@
 package com.MiBiblioteca.biblioteca.controllers;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,7 +16,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/paises")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "http://localhost:5173")
 public class PaisController {
 
     private final PaisService paisService;
@@ -27,16 +27,12 @@ public class PaisController {
 
     @GetMapping("/{id}")
     public ResponseEntity<PaisResponse> getPaisById(@PathVariable Long id) {
-        try {
-            return ResponseEntity.ok(paisService.getPaisById(id));
-        } catch (RuntimeException ex) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(paisService.getPaisById(id));
     }
 
     @PostMapping
     public ResponseEntity<PaisResponse> createPais(@Valid @RequestBody PaisRequest request) {
-        return ResponseEntity.ok(paisService.createPais(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(paisService.createPais(request));
     }
 
     @PutMapping("/{id}")

@@ -1,11 +1,14 @@
 package com.MiBiblioteca.biblioteca.entity;
 
-import jakarta.persistence.*;
-import lombok.Data;
-
+import java.util.ArrayList;
 import java.util.List;
 
-@Data
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
 @Entity
 public class Libro {
 
@@ -16,12 +19,15 @@ public class Libro {
     @Column(nullable = false)
     private String titulo;
 
-    @Column(nullable = false)
     private Integer paginas;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "idUbicacion", nullable = false)
     private Ubicacion ubicacion;
+
+    /** Identificador del borrador que generó el alta (idempotencia del POST). */
+    @Column(unique = true, length = 64)
+    private String clientRequestId;
 
     @ManyToMany
     @JoinTable(
@@ -29,7 +35,7 @@ public class Libro {
         joinColumns = @JoinColumn(name = "idLibro"),
         inverseJoinColumns = @JoinColumn(name = "idAutor")
     )
-    private List<Autor> autores;
+    private List<Autor> autores = new ArrayList<>();
 
     @ManyToMany
     @JoinTable(
@@ -37,7 +43,7 @@ public class Libro {
         joinColumns = @JoinColumn(name = "idLibro"),
         inverseJoinColumns = @JoinColumn(name = "idGenero")
     )
-    private List<Genero> generos;
+    private List<Genero> generos = new ArrayList<>();
 
     @ManyToMany
     @JoinTable(
@@ -45,5 +51,5 @@ public class Libro {
         joinColumns = @JoinColumn(name = "idLibro"),
         inverseJoinColumns = @JoinColumn(name = "idEditorial")
     )
-    private List<Editorial> editoriales;
+    private List<Editorial> editoriales = new ArrayList<>();
 }

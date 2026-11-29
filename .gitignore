@@ -32,5 +32,9 @@ build/
 ### VS Code ###
 .vscode/
 
-##
-src/main/resources/application.properties
+### Configuración local y secretos ###
+.env
+src/main/resources/application-local.properties
+
+### Backups de la base (contienen datos personales) ###
+backups/

@@ -11,9 +11,12 @@ public interface LibroService {
 
     LibroResponse getLibroById(Long id);
 
-    LibroResponse createLibro(LibroRequest dto);
+    /** Crea el libro y, en la misma transacción, los autores/editoriales/géneros/países nuevos. */
+    LibroResponse createLibro(LibroRequest request);
 
-    LibroResponse updateLibro(Long id, LibroRequest dto);
+    LibroResponse updateLibro(Long id, LibroRequest request);
+
+    LibroResponse moverLibro(Long id, Long ubicacionId);
 
     void deleteLibro(Long id);
 }

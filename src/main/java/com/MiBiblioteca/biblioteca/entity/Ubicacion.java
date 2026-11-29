@@ -1,11 +1,12 @@
 package com.MiBiblioteca.biblioteca.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
-import java.util.List;
-
-@Data
+/** Un estante concreto de una biblioteca. El estante 1 es el de más abajo. */
+@Getter
+@Setter
 @Entity
 public class Ubicacion {
 
@@ -13,9 +14,10 @@ public class Ubicacion {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long idUbicacion;
 
-    @Column(nullable = false)
-    private String referencia;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "idBiblioteca", nullable = false)
+    private Biblioteca biblioteca;
 
-    @OneToMany(mappedBy = "ubicacion")
-    private List<Libro> libros;
+    @Column(nullable = false)
+    private Integer estante;
 }
