@@ -25,11 +25,11 @@ class AnalisisFotoServiceTest {
         OpenAiLibroExtractor extractor = mock(OpenAiLibroExtractor.class);
         AnalisisFotoService service = new AnalisisFotoService(
                 new OpenAiProperties("", "modelo", "http://x", "high", Duration.ofSeconds(5), true, 6),
-                new FotoProperties(DataSize.ofMegabytes(8)), extractor,
+                new FotoProperties(DataSize.ofMegabytes(8), 10), extractor,
                 mock(AutorRepository.class), mock(EditorialRepository.class), mock(GeneroRepository.class),
-                mock(PaisRepository.class));
+                mock(PaisRepository.class), mock(HistorialAnalisisFoto.class));
 
-        assertThatThrownBy(() -> service.analizar(new MockMultipartFile("foto", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF})))
+        assertThatThrownBy(() -> service.analizar(new MockMultipartFile("foto", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}), false))
                 .isInstanceOf(AnalisisFotoException.class)
                 .extracting("code").isEqualTo("IA_NO_CONFIGURADA");
         verifyNoInteractions(extractor);

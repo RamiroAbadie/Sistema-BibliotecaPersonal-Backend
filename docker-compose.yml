@@ -48,6 +48,7 @@ services:
       OPENAI_WEB_SEARCH: ${OPENAI_WEB_SEARCH:-true}
       OPENAI_MAX_BUSQUEDAS: ${OPENAI_MAX_BUSQUEDAS:-6}
       FOTO_MAX_SIZE: ${FOTO_MAX_SIZE:-8MB}
+      FOTO_HISTORIAL: ${FOTO_HISTORIAL:-10}
     depends_on:
       db:
         condition: service_healthy

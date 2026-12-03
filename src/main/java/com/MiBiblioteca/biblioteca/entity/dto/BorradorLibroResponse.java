@@ -5,8 +5,8 @@ import java.util.List;
 import com.MiBiblioteca.biblioteca.enums.Sexo;
 
 /**
- * Resultado de analizar una foto. No se guarda nada: es un borrador para
- * precargar el formulario. Los campos que no se encontraron vienen en null
+ * Resultado de analizar una foto: un borrador para precargar el formulario
+ * (no se guarda ningún libro). Los campos que no se encontraron vienen en null
  * o como lista vacía. La ubicación física nunca se infiere.
  *
  * {@code paginasFuente}: "FOTO" si la cantidad estaba impresa, "INTERNET" si
@@ -15,6 +15,10 @@ import com.MiBiblioteca.biblioteca.enums.Sexo;
  * {@code sinAutor}: la IA reconoció una obra sin autor personal (anónima,
  * institucional o colectiva); {@code autores} viene vacía. No es lo mismo que
  * "no se encontraron autores" (sinAutor false y autores vacía).
+ *
+ * {@code analisisId}: el análisis en el historial (null si no se pudo guardar).
+ * {@code reutilizado}: true si no se llamó a la IA porque esta foto ya estaba
+ * analizada; la coincidencia con el catálogo sí se recalcula.
  */
 public record BorradorLibroResponse(
         String titulo,
@@ -24,7 +28,9 @@ public record BorradorLibroResponse(
         boolean sinAutor,
         List<Coincidencia> editoriales,
         List<Coincidencia> generosSugeridos,
-        List<String> advertencias) {
+        List<String> advertencias,
+        Long analisisId,
+        boolean reutilizado) {
 
     /**
      * Un nombre detectado y lo que se parece a él en el catálogo.

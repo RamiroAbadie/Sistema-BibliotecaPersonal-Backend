@@ -24,6 +24,7 @@ public class ConfigController {
     public Map<String, Object> getConfig() {
         return Map.of(
                 "analisisFotoDisponible", analisisFotoService.disponible(),
-                "fotoMaxBytes", fotoProperties.maxSize().toBytes());
+                "fotoMaxBytes", fotoProperties.maxSize().toBytes(),
+                "historialFotos", fotoProperties.historial());
     }
 }

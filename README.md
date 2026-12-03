@@ -60,6 +60,7 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 | `OPENAI_WEB_SEARCH` | Buscar en internet lo que la foto no muestra | `true` |
 | `OPENAI_MAX_BUSQUEDAS` | Tope de búsquedas web por foto | `6` |
 | `FOTO_MAX_SIZE` | Tamaño máximo de la foto | `8MB` |
+| `FOTO_HISTORIAL` | Fotos analizadas que se guardan para retomar sin volver a pagar la IA (`0` = ninguna) | `10` |
 | `FRONTEND_DIR` | Carpeta del frontend | `../Sistema-BibliotecaPersonal-Frontend/mi-biblioteca` |
 
 ---
@@ -73,9 +74,14 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 Cómo funciona y qué garantiza:
 - El navegador achica la foto y la manda a `POST /api/libros/analisis-foto`. El backend valida tamaño y formato **por contenido** (JPG, PNG o WEBP; HEIC tiene un mensaje propio) y llama a la **API de Responses** con un JSON Schema estricto (Structured Outputs).
 - Con `OPENAI_WEB_SEARCH=true` (default) el modelo **busca el libro en internet** para completar lo que la foto no muestra: cantidad de páginas (se avisa que puede variar según la edición), géneros, sexo y país de cada autor y país de cada editorial. Lo impreso en la foto tiene prioridad. Cada búsqueda tiene un costo aparte en OpenAI.
-- La respuesta es un **borrador**: no se escribe nada en la base. Lo que no se encuentra queda vacío. Los nombres se cruzan con el catálogo, así que una coincidencia única se preselecciona y los homónimos o nombres parecidos los resuelve la persona. La **ubicación nunca se infiere**.
+- La respuesta es un **borrador**: no se crea ningún libro ni registro del catálogo. Lo que no se encuentra queda vacío. Los nombres se cruzan con el catálogo, así que una coincidencia única se preselecciona y los homónimos o nombres parecidos los resuelve la persona. La **ubicación nunca se infiere**.
 - El libro se guarda recién con «Guardar», en una sola transacción junto con los autores, editoriales, géneros o países nuevos. Si algo falla no queda nada a medias. El alta lleva un `clientRequestId`, así que un doble toque o un reintento no duplican el libro.
-- La clave queda solo en el backend: no se envía al navegador, no se loguea (tampoco el mensaje de error de OpenAI, que puede incluir parte de la clave) y `.env` está en `.gitignore`. Las fotos no se guardan ni se loguean. Se manda `store: false` a OpenAI.
+- La clave queda solo en el backend: no se envía al navegador, no se loguea (tampoco el mensaje de error de OpenAI, que puede incluir parte de la clave) y `.env` está en `.gitignore`. Las fotos no se loguean. Se manda `store: false` a OpenAI.
+- **Historial para no pagar dos veces** (`FOTO_HISTORIAL`, 10 por defecto): el backend guarda en la tabla `analisis_foto` las últimas fotos analizadas y la respuesta de la IA, y borra solas las más viejas.
+  - La **misma foto** (mismos bytes, por SHA-256) no se vuelve a mandar a OpenAI: se reutiliza la respuesta guardada (`reutilizado: true`). Para forzar un análisis nuevo: «Volver a analizar» (`?forzar=true`).
+  - Si se **cancela** el análisis en el navegador, el servidor igual termina, lo guarda y aparece en «Fotos analizadas recientemente» (mientras termina, la lista lo indica y se actualiza sola). Si se reintenta mientras sigue en curso, el segundo pedido espera al primero en lugar de pagar otro análisis. El navegador prepara la foto una sola vez, así los reintentos mandan los mismos bytes.
+  - Al retomar, los nombres se vuelven a cruzar con el catálogo actual (un autor cargado después ya aparece como existente).
+  - Las fotos quedan en la base (y en los backups, que usan `--hex-blob`). Se pueden quitar desde la pantalla de alta; con `FOTO_HISTORIAL=0` no se guarda ninguna.
 - Sin clave o sin internet, la app sigue funcionando y la carga manual está siempre disponible.
 
 **Probar sin clave ni internet** (OpenAI falso, siempre devuelve «El Aleph»):
@@ -93,6 +99,7 @@ El esquema ahora se versiona con **Flyway** (`src/main/resources/db/migration`):
 - `V2__bibliotecas_y_estantes.sql`: los muebles y estantes pasan a ser datos (`biblioteca` + `ubicacion(id_biblioteca, estante)`) en lugar del texto `"BR1->Estante 2"`. Se conservan los IDs de ubicación, así que los libros no se tocan. Además: PK autoincremental en `ubicacion`, `libro.client_request_id` y PK en `usuario_libro_leido`.
 
 - `V4__libros_sin_autor.sql`: reemplaza el autor comodín «Sin autor» por libros sin autores (`sinAutor`). Borra ese autor y sus vínculos; el país «-» y la editorial «Sin editorial» no se tocan.
+- `V5__historial_analisis_foto.sql`: tabla `analisis_foto` con las últimas fotos analizadas y la respuesta de la IA. No toca datos existentes.
 
 Con una base existente sin historial de Flyway, la toma como versión 1 y aplica solo V2. Con una base vacía, aplica V1 y V2.
 
@@ -148,7 +155,7 @@ También se puede configurar por variables de entorno: `DB_URL`, `DB_USER`, `DB_
 Necesitan Docker corriendo, porque levantan un **MySQL 8.4 real** con Testcontainers. Cubren:
 - API: altas con relaciones nuevas atómicas, validación por campo, IDs inexistentes, idempotencia concurrente, edición por ID, PATCH de ubicación, 404 vs 500 vs 409.
 - **Migración**: base con el esquema viejo y casos borde (referencias duplicadas, sin número, con espacios) → V2.
-- **OpenAI con un servidor falso**: request real (Responses + `json_schema` estricto + imagen), que analizar no escriba en la base, errores 401/429/500, rechazo, respuesta incompleta, timeout, foto inválida y que ni la clave ni la foto aparezcan en los logs.
+- **OpenAI con un servidor falso**: request real (Responses + `json_schema` estricto + imagen), que analizar no escriba en la base, errores 401/429/500, rechazo, respuesta incompleta, timeout, foto inválida y que ni la clave ni la foto aparezcan en los logs. Historial: la misma foto no se paga dos veces (ni en paralelo), `forzar`, límite de entradas, retomar recalculando el catálogo y borrar.
 
 ---
 
@@ -163,11 +170,11 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 | Recurso | Endpoints |
 |---|---|
 | `/api/libros` | `GET`, `GET /{id}`, `POST` (201), `PUT /{id}` (reemplazo completo), `PATCH /{id}/ubicacion` `{ubicacionId}` (mover), `DELETE /{id}` |
-| `/api/libros/analisis-foto` | `POST` multipart (`foto`) → borrador, no escribe |
+| `/api/libros/analisis-foto` | `POST` multipart (`foto`, `?forzar=true` opcional) → borrador (`analisisId`, `reutilizado`); no crea libros, guarda la foto en el historial. `GET` → `{ enCurso, analisis }` (historial sin fotos y cuántos análisis siguen esperando a la IA), `GET /{id}` → borrador sin llamar a la IA, `GET /{id}/foto`, `DELETE /{id}` |
 | `/api/bibliotecas` | `GET` (con estantes y cantidades), `POST {nombre, cantidadEstantes}`, `PUT /{id}`: solo quita estantes vacíos, `DELETE /{id}`: solo si está vacía |
 | `/api/autores`, `/api/editoriales`, `/api/generos`, `/api/paises` | CRUD (listados ordenados alfabéticamente) |
 | `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por miembro de la familia (todavía sin pantalla en el frontend) |
-| `/api/config` | `{ analisisFotoDisponible, fotoMaxBytes }` (sin secretos) |
+| `/api/config` | `{ analisisFotoDisponible, fotoMaxBytes, historialFotos }` (sin secretos) |
 
 `LibroRequest`: las relaciones se mandan como lista de **existentes o nuevos**:
 
