@@ -229,6 +229,8 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 | `/api/bibliotecas` | `GET` (con estantes; `cantidadLibros` cuenta los presentes y `cantidadFuera` los que están afuera), `POST {nombre, cantidadEstantes}`, `PUT /{id}`: solo quita estantes vacíos, `DELETE /{id}`: solo si está vacía. Un libro afuera sigue ocupando su estante habitual. |
 | `/api/autores`, `/api/editoriales`, `/api/generos`, `/api/paises` | CRUD (listados ordenados alfabéticamente) |
 | `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por perfil (todavía sin pantalla en el frontend). Ya no hay `POST /api/usuarios`: los perfiles salen de `PERFILES`. |
+| `/api/sello` | `GET`, `PUT {nombre, lema?, logo, iniciales?, tinta, direccion?}`: el sello de las etiquetas QR, uno para toda la casa. `direccion` es solo `http(s)://host[:puerto]` (lo que va dentro del QR); vacía = la del navegador |
+| `/api/etiquetas` | `GET` (libros con etiqueta: `enHoja`, `agregada`, `impresa`), `POST /hoja {ids}` (sumar a la hoja para imprimir), `DELETE /hoja/{idLibro}`, `POST /impresas {ids}` (salen de la hoja con fecha). Devuelven la lista completa |
 | `/api/config` | `{ analisisFotoDisponible, fotoMaxBytes, historialFotos }` (sin secretos) |
 
 **Quién hace cada cosa**: las operaciones que cambian dónde está un libro (alta, edición, mover, sacar, devolver, borrar) llevan el header `X-Perfil-Id` con el perfil activo. Sin él responden `400 PERFIL_REQUERIDO`, y con un perfil que no existe, `409 PERFIL_INEXISTENTE`. Ese perfil es el **actor** del evento; quién **tiene** el libro es otro dato (`tenedor`).
