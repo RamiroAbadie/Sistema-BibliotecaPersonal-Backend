@@ -14,6 +14,10 @@ public final class DtoMapper {
         dto.setTitulo(libro.getTitulo());
         dto.setPaginas(libro.getPaginas());
         dto.setUbicacion(libro.getUbicacion() != null ? toResponse(libro.getUbicacion()) : null);
+        dto.setEstado(libro.getEstado());
+        dto.setTenedor(libro.getTenedor() != null ? toPerfil(libro.getTenedor()) : null);
+        dto.setFueraDesde(libro.getFueraDesde());
+        dto.setVersion(libro.getVersion());
         dto.setAutores(libro.getAutores().stream().map(DtoMapper::toResponse).toList());
         dto.setSinAutor(dto.getAutores().isEmpty());
         dto.setGeneros(libro.getGeneros().stream().map(DtoMapper::toResponse).toList());
@@ -68,6 +72,39 @@ public final class DtoMapper {
         dto.setAutor(deseado.getAutor());
         dto.setUsuario(deseado.getUsuario() != null ? deseado.getUsuario().getNombre() : null);
         return dto;
+    }
+
+    public static PerfilResponse toPerfil(Usuario usuario) {
+        PerfilResponse dto = new PerfilResponse();
+        dto.setIdUsuario(usuario.getIdUsuario());
+        dto.setNombre(usuario.getNombre());
+        dto.setAvatar(usuario.getAvatar());
+        dto.setOrden(usuario.getOrden());
+        return dto;
+    }
+
+    /** Con los nombres guardados en el evento (los de ese momento), no los actuales. */
+    public static EventoResponse toResponse(EventoLibro e) {
+        EventoResponse dto = new EventoResponse();
+        dto.setIdEvento(e.getIdEvento());
+        dto.setTipo(e.getTipo());
+        dto.setFecha(e.getFecha());
+        dto.setIdLibro(e.getLibro() != null ? e.getLibro().getIdLibro() : null);
+        dto.setLibroTitulo(e.getLibroTitulo());
+        dto.setActor(new EventoResponse.Persona(e.getActor() != null ? e.getActor().getIdUsuario() : null, e.getActorNombre()));
+        if (e.getTenedorNombre() != null) {
+            dto.setTenedor(new EventoResponse.Persona(e.getTenedor() != null ? e.getTenedor().getIdUsuario() : null, e.getTenedorNombre()));
+        }
+        if (e.getOrigenBiblioteca() != null) dto.setOrigen(lugar(e.getOrigen(), e.getOrigenBiblioteca(), e.getOrigenEstante()));
+        if (e.getDestinoBiblioteca() != null) dto.setDestino(lugar(e.getDestino(), e.getDestinoBiblioteca(), e.getDestinoEstante()));
+        return dto;
+    }
+
+    private static EventoResponse.Lugar lugar(Ubicacion u, String biblioteca, Integer estante) {
+        return new EventoResponse.Lugar(
+                u != null ? u.getIdUbicacion() : null,
+                u != null ? u.getBiblioteca().getIdBiblioteca() : null,
+                biblioteca, estante);
     }
 
     public static UsuarioResponse toResponse(Usuario usuario) {

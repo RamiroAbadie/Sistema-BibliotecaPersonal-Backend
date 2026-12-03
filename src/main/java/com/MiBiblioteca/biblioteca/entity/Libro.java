@@ -1,7 +1,10 @@
 package com.MiBiblioteca.biblioteca.entity;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.MiBiblioteca.biblioteca.enums.EstadoLibro;
 
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -21,9 +24,31 @@ public class Libro {
 
     private Integer paginas;
 
+    /**
+     * Estante habitual: donde va el libro. Se conserva mientras está afuera
+     * para poder devolverlo (ver {@link #estado}).
+     */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "idUbicacion", nullable = false)
     private Ubicacion ubicacion;
+
+    /** Dónde está ahora el ejemplar físico: en su estante o afuera con alguien. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private EstadoLibro estado = EstadoLibro.EN_ESTANTE;
+
+    /** Quién lo tiene mientras está afuera (null en el estante). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_tenedor")
+    private Usuario tenedor;
+
+    @Column(columnDefinition = "datetime(6)")
+    private Instant fueraDesde;
+
+    /** Cambia con cada modificación: detecta ediciones hechas sobre datos viejos. */
+    @Version
+    @Column(nullable = false)
+    private Long version;
 
     /** Identificador del borrador que generó el alta (idempotencia del POST). */
     @Column(unique = true, length = 64)

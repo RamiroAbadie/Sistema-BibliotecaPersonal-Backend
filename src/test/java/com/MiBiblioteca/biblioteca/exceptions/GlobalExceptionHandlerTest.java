@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.MiBiblioteca.biblioteca.controllers.LibroController;
 import com.MiBiblioteca.biblioteca.service.foto.AnalisisFotoService;
+import com.MiBiblioteca.biblioteca.service.interfaces.EventoLibroService;
 import com.MiBiblioteca.biblioteca.service.interfaces.LibroService;
 
 /** Un error interno NO se disfraza de 404 (antes cualquier RuntimeException era 404). */
@@ -22,6 +23,7 @@ class GlobalExceptionHandlerTest {
     @Autowired MockMvc mvc;
     @MockitoBean LibroService libroService;
     @MockitoBean AnalisisFotoService analisisFotoService;
+    @MockitoBean EventoLibroService eventoLibroService;
 
     @Test
     void recursoInexistenteEs404() throws Exception {

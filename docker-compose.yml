@@ -41,6 +41,8 @@ services:
       DB_URL: jdbc:mysql://db:3306/${DB_NAME:-bibliotecapersonal}?useUnicode=true&characterEncoding=UTF-8&connectionTimeZone=UTC
       DB_USER: ${DB_USER:-biblioteca}
       DB_PASSWORD: ${DB_PASSWORD}
+      # Perfiles de la casa (ver README: «Perfiles de la casa»)
+      PERFILES: ${PERFILES:-}
       # La clave queda solo en el backend: nunca llega al navegador
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}

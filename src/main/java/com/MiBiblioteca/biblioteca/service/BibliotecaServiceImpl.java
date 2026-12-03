@@ -12,6 +12,7 @@ import com.MiBiblioteca.biblioteca.entity.Biblioteca;
 import com.MiBiblioteca.biblioteca.entity.Ubicacion;
 import com.MiBiblioteca.biblioteca.entity.dto.BibliotecaRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.BibliotecaResponse;
+import com.MiBiblioteca.biblioteca.enums.EstadoLibro;
 import com.MiBiblioteca.biblioteca.exceptions.ConflictException;
 import com.MiBiblioteca.biblioteca.exceptions.InvalidRequestException;
 import com.MiBiblioteca.biblioteca.exceptions.NotFoundException;
@@ -22,6 +23,12 @@ import com.MiBiblioteca.biblioteca.service.mapper.Texto;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Un libro que está afuera sigue contando para su estante habitual a la hora
+ * de achicar o borrar una biblioteca: así nunca se pierde el lugar al que
+ * vuelve. En los recuentos que se muestran, cantidadLibros son los presentes y
+ * cantidadFuera los que están con alguien.
+ */
 @Service
 @Transactional
 @RequiredArgsConstructor
@@ -33,7 +40,7 @@ public class BibliotecaServiceImpl implements BibliotecaService {
     @Override
     @Transactional(readOnly = true)
     public List<BibliotecaResponse> getAllBibliotecas() {
-        Map<Long, Long> conteo = contarLibrosPorEstante();
+        Map<Long, Conteo> conteo = contarLibrosPorEstante();
         return bibliotecaRepository.findAllByOrderByOrdenAscIdBibliotecaAsc().stream()
                 .map(b -> mapToResponse(b, conteo))
                 .toList();
@@ -58,7 +65,7 @@ public class BibliotecaServiceImpl implements BibliotecaService {
         validarNombreLibre(nombre, id);
         biblioteca.setNombre(nombre);
 
-        Map<Long, Long> conteo = contarLibrosPorEstante();
+        Map<Long, Conteo> conteo = contarLibrosPorEstante();
         ajustarEstantes(biblioteca, request.getCantidadEstantes(), conteo);
         return mapToResponse(bibliotecaRepository.saveAndFlush(biblioteca), conteo);
     }
@@ -66,29 +73,36 @@ public class BibliotecaServiceImpl implements BibliotecaService {
     @Override
     public void deleteBiblioteca(Long id) {
         Biblioteca biblioteca = buscar(id);
-        List<Long> ids = biblioteca.getEstantes().stream().map(Ubicacion::getIdUbicacion).toList();
-        long libros = ids.isEmpty() ? 0 : libroRepository.countByUbicacion_IdUbicacionIn(ids);
+        Map<Long, Conteo> conteo = contarLibrosPorEstante();
+        long libros = 0, fuera = 0;
+        for (Ubicacion u : biblioteca.getEstantes()) {
+            Conteo c = conteo.getOrDefault(u.getIdUbicacion(), Conteo.CERO);
+            libros += c.total();
+            fuera += c.fuera();
+        }
         if (libros > 0) {
             throw new ConflictException("«" + biblioteca.getNombre() + "» tiene " + libros
-                    + (libros == 1 ? " libro" : " libros") + ". Movelos a otra biblioteca antes de borrarla.");
+                    + (libros == 1 ? " libro" : " libros") + ". Movelos a otra biblioteca antes de borrarla."
+                    + avisoFuera(fuera));
         }
+        // Los eventos del historial conservan el nombre del mueble (ON DELETE SET NULL)
         bibliotecaRepository.delete(biblioteca);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private void ajustarEstantes(Biblioteca biblioteca, int cantidad, Map<Long, Long> conteo) {
+    private void ajustarEstantes(Biblioteca biblioteca, int cantidad, Map<Long, Conteo> conteo) {
         List<Ubicacion> estantes = biblioteca.getEstantes();
         List<Ubicacion> sobrantes = estantes.stream().filter(u -> u.getEstante() > cantidad).toList();
-        List<Integer> conLibros = sobrantes.stream()
-                .filter(u -> conteo.getOrDefault(u.getIdUbicacion(), 0L) > 0)
-                .map(Ubicacion::getEstante)
-                .sorted()
+        List<Ubicacion> conLibros = sobrantes.stream()
+                .filter(u -> conteo.getOrDefault(u.getIdUbicacion(), Conteo.CERO).total() > 0)
+                .sorted((a, b) -> a.getEstante().compareTo(b.getEstante()))
                 .toList();
         if (!conLibros.isEmpty()) {
-            String lista = conLibros.stream().map(String::valueOf).collect(Collectors.joining(", "));
+            String lista = conLibros.stream().map(u -> String.valueOf(u.getEstante())).collect(Collectors.joining(", "));
+            long fuera = conLibros.stream().mapToLong(u -> conteo.get(u.getIdUbicacion()).fuera()).sum();
             throw new ConflictException((conLibros.size() == 1 ? "El estante " + lista + " tiene" : "Los estantes " + lista + " tienen")
-                    + " libros. Movelos antes de quitar estantes.");
+                    + " libros. Movelos antes de quitar estantes." + avisoFuera(fuera));
         }
         estantes.removeAll(sobrantes);
 
@@ -112,13 +126,34 @@ public class BibliotecaServiceImpl implements BibliotecaService {
         return bibliotecaRepository.findById(id).orElseThrow(() -> new NotFoundException("Biblioteca no encontrada"));
     }
 
-    private Map<Long, Long> contarLibrosPorEstante() {
-        Map<Long, Long> conteo = new HashMap<>();
-        for (Object[] fila : libroRepository.contarPorUbicacion()) conteo.put((Long) fila[0], (Long) fila[1]);
+    /** Libros cuyo estante habitual es uno de estos y que ahora están afuera. */
+    private static String avisoFuera(long fuera) {
+        if (fuera == 0) return "";
+        return fuera == 1
+                ? " Uno está fuera del estante: cuando vuelva, devolvelo eligiendo otro estante."
+                : " " + fuera + " están fuera del estante: cuando vuelvan, devolvelos eligiendo otro estante.";
+    }
+
+    private record Conteo(long presentes, long fuera) {
+        static final Conteo CERO = new Conteo(0, 0);
+
+        long total() {
+            return presentes + fuera;
+        }
+    }
+
+    private Map<Long, Conteo> contarLibrosPorEstante() {
+        Map<Long, Conteo> conteo = new HashMap<>();
+        for (Object[] fila : libroRepository.contarPorUbicacionYEstado()) {
+            boolean presente = fila[1] == EstadoLibro.EN_ESTANTE;
+            long n = (Long) fila[2];
+            conteo.merge((Long) fila[0], presente ? new Conteo(n, 0) : new Conteo(0, n),
+                    (a, b) -> new Conteo(a.presentes() + b.presentes(), a.fuera() + b.fuera()));
+        }
         return conteo;
     }
 
-    private BibliotecaResponse mapToResponse(Biblioteca biblioteca, Map<Long, Long> conteo) {
+    private BibliotecaResponse mapToResponse(Biblioteca biblioteca, Map<Long, Conteo> conteo) {
         BibliotecaResponse dto = new BibliotecaResponse();
         dto.setIdBiblioteca(biblioteca.getIdBiblioteca());
         dto.setNombre(biblioteca.getNombre());
@@ -129,12 +164,15 @@ public class BibliotecaServiceImpl implements BibliotecaService {
                     BibliotecaResponse.EstanteResponse e = new BibliotecaResponse.EstanteResponse();
                     e.setIdUbicacion(u.getIdUbicacion());
                     e.setEstante(u.getEstante());
-                    e.setCantidadLibros(conteo.getOrDefault(u.getIdUbicacion(), 0L));
+                    Conteo c = conteo.getOrDefault(u.getIdUbicacion(), Conteo.CERO);
+                    e.setCantidadLibros(c.presentes());
+                    e.setCantidadFuera(c.fuera());
                     return e;
                 })
                 .toList();
         dto.setEstantes(estantes);
         dto.setCantidadLibros(estantes.stream().mapToLong(BibliotecaResponse.EstanteResponse::getCantidadLibros).sum());
+        dto.setCantidadFuera(estantes.stream().mapToLong(BibliotecaResponse.EstanteResponse::getCantidadFuera).sum());
         return dto;
     }
 }

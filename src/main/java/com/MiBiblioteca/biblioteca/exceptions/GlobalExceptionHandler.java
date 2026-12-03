@@ -6,6 +6,8 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -52,6 +54,25 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidRequestException.class)
     public ResponseEntity<ApiError> handleInvalid(InvalidRequestException ex) {
         return build(HttpStatus.BAD_REQUEST, "VALIDACION", "Hay datos para revisar", ex.getFieldErrors());
+    }
+
+    @ExceptionHandler(PerfilException.class)
+    public ResponseEntity<ApiError> handlePerfil(PerfilException ex) {
+        return build(ex.getStatus(), ex.getCode(), ex.getMessage(), null);
+    }
+
+    /** Dos cambios al mismo libro a la vez: el segundo se rechaza y el frontend recarga. */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handleOptimisticLock(OptimisticLockingFailureException ex) {
+        return build(HttpStatus.CONFLICT, "CONFLICTO",
+                "Alguien cambió este libro al mismo tiempo. Mirá cómo quedó y volvé a intentar.", null);
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handlePessimisticLock(PessimisticLockingFailureException ex) {
+        log.warn("Bloqueo no obtenido: {}", ex.getMostSpecificCause().getMessage());
+        return build(HttpStatus.CONFLICT, "CONFLICTO",
+                "Alguien está cambiando este libro en este momento. Volvé a intentar en unos segundos.", null);
     }
 
     @ExceptionHandler(AnalisisFotoException.class)

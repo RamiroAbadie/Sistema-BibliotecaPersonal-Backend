@@ -13,21 +13,34 @@ import org.springframework.web.multipart.MultipartFile;
 import com.MiBiblioteca.biblioteca.entity.AnalisisFoto;
 import com.MiBiblioteca.biblioteca.entity.dto.HistorialAnalisisResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse;
+import com.MiBiblioteca.biblioteca.entity.dto.DevolucionLibroRequest;
+import com.MiBiblioteca.biblioteca.entity.dto.EventoResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.LibroRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.LibroResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.MoverLibroRequest;
+import com.MiBiblioteca.biblioteca.entity.dto.SalidaLibroRequest;
+import com.MiBiblioteca.biblioteca.exceptions.PerfilException;
 import com.MiBiblioteca.biblioteca.service.foto.AnalisisFotoService;
+import com.MiBiblioteca.biblioteca.service.interfaces.EventoLibroService;
 import com.MiBiblioteca.biblioteca.service.interfaces.LibroService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Las operaciones que cambian un libro registran quién las hizo: llevan el
+ * perfil activo en el header X-Perfil-Id (sin él: 400 PERFIL_REQUERIDO; si ese
+ * perfil ya no existe: 409 PERFIL_INEXISTENTE).
+ */
 @RestController
 @RequestMapping("/api/libros")
 @RequiredArgsConstructor
 public class LibroController {
 
+    private static final String PERFIL = PerfilException.HEADER;
+
     private final LibroService libroService;
+    private final EventoLibroService eventoLibroService;
     private final AnalisisFotoService analisisFotoService;
 
     @GetMapping
@@ -41,24 +54,49 @@ public class LibroController {
     }
 
     @PostMapping
-    public ResponseEntity<LibroResponse> createLibro(@Valid @RequestBody LibroRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(libroService.createLibro(request));
+    public ResponseEntity<LibroResponse> createLibro(@Valid @RequestBody LibroRequest request,
+                                                     @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(libroService.createLibro(request, idPerfil));
     }
 
     /** Reemplazo completo (mismo contrato que el POST). Para cambiar solo el estante usar PATCH /ubicacion. */
     @PutMapping("/{id}")
-    public ResponseEntity<LibroResponse> updateLibro(@PathVariable Long id, @Valid @RequestBody LibroRequest request) {
-        return ResponseEntity.ok(libroService.updateLibro(id, request));
+    public ResponseEntity<LibroResponse> updateLibro(@PathVariable Long id, @Valid @RequestBody LibroRequest request,
+                                                     @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return ResponseEntity.ok(libroService.updateLibro(id, request, idPerfil));
     }
 
+    /** Mover de estante un libro que está en la biblioteca (afuera: 409, se usa la devolución). */
     @PatchMapping("/{id}/ubicacion")
-    public ResponseEntity<LibroResponse> moverLibro(@PathVariable Long id, @Valid @RequestBody MoverLibroRequest request) {
-        return ResponseEntity.ok(libroService.moverLibro(id, request.getUbicacionId()));
+    public ResponseEntity<LibroResponse> moverLibro(@PathVariable Long id, @Valid @RequestBody MoverLibroRequest request,
+                                                    @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return ResponseEntity.ok(libroService.moverLibro(id, request, idPerfil));
+    }
+
+    /** «Lo estoy leyendo» (modo LEYENDO) o «Fuera del estante» (FUERA). Si ya lo tiene otra persona: 409. */
+    @PostMapping("/{id}/salida")
+    public ResponseEntity<LibroResponse> sacarLibro(@PathVariable Long id, @Valid @RequestBody SalidaLibroRequest request,
+                                                    @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return ResponseEntity.ok(libroService.sacarLibro(id, request, idPerfil));
+    }
+
+    /** «Devolver al estante»: sin ubicacionId, al habitual. Si ya estaba en el estante: 409. */
+    @PostMapping("/{id}/devolucion")
+    public ResponseEntity<LibroResponse> devolverLibro(@PathVariable Long id, @Valid @RequestBody DevolucionLibroRequest request,
+                                                       @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return ResponseEntity.ok(libroService.devolverLibro(id, request, idPerfil));
+    }
+
+    /** Historial del libro, del más reciente al más viejo. */
+    @GetMapping("/{id}/eventos")
+    public List<EventoResponse> getEventosDeLibro(@PathVariable Long id) {
+        return eventoLibroService.getEventosDeLibro(id);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteLibro(@PathVariable Long id) {
-        libroService.deleteLibro(id);
+    public ResponseEntity<Void> deleteLibro(@PathVariable Long id,
+                                            @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        libroService.deleteLibro(id, idPerfil);
         return ResponseEntity.noContent().build();
     }
 

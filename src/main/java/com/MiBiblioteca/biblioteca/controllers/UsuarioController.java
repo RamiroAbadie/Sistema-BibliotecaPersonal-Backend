@@ -3,25 +3,22 @@ package com.MiBiblioteca.biblioteca.controllers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-import com.MiBiblioteca.biblioteca.entity.dto.UsuarioRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.UsuarioResponse;
 import com.MiBiblioteca.biblioteca.service.interfaces.UsuarioService;
 
-import jakarta.validation.Valid;
-
 import java.util.List;
 
+/**
+ * Leídos y deseos de cada perfil. Los perfiles son fijos: salen de la
+ * configuración de la instalación (PERFILES, ver PerfilesInicializador), así
+ * que no hay alta pública de usuarios.
+ */
 @RestController
 @RequestMapping("/api/usuarios")
 @RequiredArgsConstructor
 public class UsuarioController {
 
     private final UsuarioService usuarioService;
-
-    @PostMapping
-    public UsuarioResponse crearUsuario(@Valid @RequestBody UsuarioRequest request) {
-        return usuarioService.crearUsuario(request);
-    }
 
     @GetMapping
     public List<UsuarioResponse> getAllUsuarios() {

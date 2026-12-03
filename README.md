@@ -1,6 +1,6 @@
 # 📚 Sistema-BibliotecaPersonal-Backend
 
-API REST del sistema de **biblioteca personal y familiar**: libros, autores, editoriales, géneros y la ubicación física de cada libro (biblioteca y estante). Pensado para la red de la casa, sin login.
+API REST del sistema de **biblioteca personal y familiar**: libros, autores, editoriales, géneros, la ubicación física de cada libro (biblioteca y estante), quién lo tiene cuando no está en el estante y el historial de movimientos. Pensado para la red de la casa: sin login, con perfiles fijos.
 
 Este repo también tiene el **`docker-compose.yml` de todo el sistema** (MySQL + backend + frontend).
 
@@ -25,7 +25,13 @@ cp .env.example .env        # completá DB_PASSWORD y DB_ROOT_PASSWORD (y la cla
 docker compose up --build   # o con -d para dejarlo en segundo plano
 ```
 
-Abrí **http://localhost:8080**. La primera vez arranca con la base vacía: en **Estantes → Nueva biblioteca** creás cada mueble con su cantidad de estantes, y ya podés agregar libros.
+Antes del primer arranque, poné en `.env` quiénes usan la biblioteca (ver [Perfiles de la casa](#-perfiles-de-la-casa)):
+
+```bash
+PERFILES=Ana,Bruno,Carla
+```
+
+Abrí **http://localhost:8080**: aparece «¿Quién está usando la biblioteca?» con esos perfiles. La primera vez la base está vacía: en **Estantes → Nueva biblioteca** creás cada mueble con su cantidad de estantes, y ya podés agregar libros.
 
 ### 📱 Desde el celular u otra compu de la casa
 
@@ -53,6 +59,7 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 |---|---|---|
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD` | Contraseñas de MySQL (**obligatorias**) | — |
 | `DB_NAME`, `DB_USER` | Base y usuario de la app | `bibliotecapersonal`, `biblioteca` |
+| `PERFILES` | Perfiles de la casa, separados por comas y en orden ([detalle](#-perfiles-de-la-casa)) | vacía → la app explica cómo cargarlos |
 | `APP_PORT` | Puerto de la app en la red | `8080` |
 | `DB_HOST_PORT` | MySQL accesible **solo desde esta PC** (Workbench) | `3307` |
 | `OPENAI_API_KEY` | Clave para «Cargar desde foto» (opcional) | vacía → la foto se desactiva |
@@ -62,6 +69,34 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 | `FOTO_MAX_SIZE` | Tamaño máximo de la foto | `8MB` |
 | `FOTO_HISTORIAL` | Fotos analizadas que se guardan para retomar sin volver a pagar la IA (`0` = ninguna) | `10` |
 | `FRONTEND_DIR` | Carpeta del frontend | `../Sistema-BibliotecaPersonal-Frontend/mi-biblioteca` |
+
+---
+
+## 👨‍👩‍👧 Perfiles de la casa
+
+Al abrir la app se elige **quién la está usando**. No hay contraseñas ni registro: el perfil sirve para que todos sepan quién sacó, movió o devolvió cada libro. La elección dura lo que la pestaña del navegador; cada uno elige el suyo en su celular.
+
+Los perfiles **no se crean desde la app**: salen de la configuración de la instalación, en la variable `PERFILES` del `.env` (que no se sube a Git). El repo no trae nombres de ninguna familia.
+
+```bash
+# .env
+PERFILES=Ana,Bruno,Carla
+```
+
+```bash
+docker compose up -d        # el backend los carga al arrancar
+docker compose logs backend | grep Perfiles
+# → Perfiles: 3 configurados (3 nuevos, 0 ya existían)
+```
+
+Reglas de la carga (`PerfilesInicializador`):
+- **Repetirla no cambia nada**: un nombre que ya existe (sin distinguir mayúsculas ni tildes) conserva su ID, sus leídos, su lista de deseos y su historial.
+- Un nombre nuevo suma un perfil. Sacar un nombre de la lista **no** borra el perfil ni su historial: deja de cargarse, pero sigue en la base.
+- El orden de la lista es el orden en pantalla. Cada perfil recibe un ícono distinto.
+- Se ignoran los nombres vacíos o repetidos. El máximo es 12, de hasta 60 caracteres.
+- Sin perfiles, la app muestra en pantalla estas mismas instrucciones.
+
+Si ya tenías usuarios en la base (de los leídos y deseados), un nombre igual reutiliza ese usuario y sus datos.
 
 ---
 
@@ -98,10 +133,25 @@ El esquema ahora se versiona con **Flyway** (`src/main/resources/db/migration`):
 - `V1__esquema_inicial.sql`: el esquema que ya tenías (igual al de tu backup).
 - `V2__bibliotecas_y_estantes.sql`: los muebles y estantes pasan a ser datos (`biblioteca` + `ubicacion(id_biblioteca, estante)`) en lugar del texto `"BR1->Estante 2"`. Se conservan los IDs de ubicación, así que los libros no se tocan. Además: PK autoincremental en `ubicacion`, `libro.client_request_id` y PK en `usuario_libro_leido`.
 
+- `V3__generos_base.sql`: la lista fija de géneros.
 - `V4__libros_sin_autor.sql`: reemplaza el autor comodín «Sin autor» por libros sin autores (`sinAutor`). Borra ese autor y sus vínculos; el país «-» y la editorial «Sin editorial» no se tocan.
 - `V5__historial_analisis_foto.sql`: tabla `analisis_foto` con las últimas fotos analizadas y la respuesta de la IA. No toca datos existentes.
+- `V6__perfiles_tenencia_y_actividad.sql`: orden e ícono de cada perfil (`usuario`); estado del libro (`EN_ESTANTE`, `LEYENDO`, `FUERA`), quién lo tiene, desde cuándo y una versión para detectar ediciones simultáneas (`libro`); y la tabla `evento_libro` con el historial. Todos los libros quedan «en el estante», en el mismo estante de siempre. El historial guarda los nombres del momento: renombrar o borrar un libro, un perfil o una biblioteca no cambia lo que dicen los eventos viejos.
 
-Con una base existente sin historial de Flyway, la toma como versión 1 y aplica solo V2. Con una base vacía, aplica V1 y V2.
+Con una base existente sin historial de Flyway, la toma como versión 1 y aplica de V2 en adelante. Con una base vacía, las aplica todas.
+
+### Actualizar una instalación que ya está andando
+
+Si la biblioteca ya corre en Docker, las migraciones nuevas se aplican solas al reconstruir. Respaldá primero:
+
+```bash
+scripts/backup.sh                     # → backups/biblioteca-AAAAMMDD-HHMMSS.sql
+# agregá PERFILES=… al .env (sin pisar lo demás)
+docker compose up -d --build          # aplica V6 y carga los perfiles
+docker compose logs backend | grep -E "Migrating|Perfiles"
+```
+
+Si algo sale mal, restaurá con `scripts/importar.sh backups/<el-backup>.sql` y la versión anterior del código.
 
 ### 1. Respaldá antes de migrar
 
@@ -154,7 +204,8 @@ También se puede configurar por variables de entorno: `DB_URL`, `DB_USER`, `DB_
 
 Necesitan Docker corriendo, porque levantan un **MySQL 8.4 real** con Testcontainers. Cubren:
 - API: altas con relaciones nuevas atómicas, validación por campo, IDs inexistentes, idempotencia concurrente, edición por ID, PATCH de ubicación, 404 vs 500 vs 409.
-- **Migración**: base con el esquema viejo y casos borde (referencias duplicadas, sin número, con espacios) → V2.
+- **Migración**: base con el esquema viejo y casos borde (referencias duplicadas, sin número, con espacios) → V2; y una base en V5 con datos → V6, que conserva todo y rechaza estados incoherentes.
+- **Familia**: el recorrido completo con cuatro perfiles (mover, sacar, ver el historial, devolver), devolución a otro estante, dos salidas simultáneas (una gana, la otra recibe 409, un solo evento), doble toque y reintento con la misma clave, perfil faltante o inexistente, edición con datos viejos, bibliotecas con libros afuera, historial que sobrevive a renombres y borrados, y la carga de perfiles repetida.
 - **OpenAI con un servidor falso**: request real (Responses + `json_schema` estricto + imagen), que analizar no escriba en la base, errores 401/429/500, rechazo, respuesta incompleta, timeout, foto inválida y que ni la clave ni la foto aparezcan en los logs. Historial: la misma foto no se paga dos veces (ni en paralelo), `forzar`, límite de entradas, retomar recalculando el catálogo y borrar.
 
 ---
@@ -169,12 +220,20 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 
 | Recurso | Endpoints |
 |---|---|
-| `/api/libros` | `GET`, `GET /{id}`, `POST` (201), `PUT /{id}` (reemplazo completo), `PATCH /{id}/ubicacion` `{ubicacionId}` (mover), `DELETE /{id}` |
+| `/api/perfiles` | `GET` (en orden), `GET /{id}` |
+| `/api/libros` | `GET`, `GET /{id}`, `POST` (201), `PUT /{id}` (reemplazo completo, con `version`), `PATCH /{id}/ubicacion` `{ubicacionId, clientRequestId}` (mover; solo si está en el estante), `DELETE /{id}` |
+| `/api/libros/{id}/salida` | `POST {modo: LEYENDO\|FUERA, tenedorId?, clientRequestId}`: «Lo estoy leyendo» o «Fuera del estante» (con otro responsable) |
+| `/api/libros/{id}/devolucion` | `POST {ubicacionId?, clientRequestId}`: a su estante habitual o a otro, que pasa a ser el habitual |
+| `/api/libros/{id}/eventos`, `/api/actividad?limite=60` | Historial del libro y actividad reciente de la casa (lo más nuevo primero) |
 | `/api/libros/analisis-foto` | `POST` multipart (`foto`, `?forzar=true` opcional) → borrador (`analisisId`, `reutilizado`); no crea libros, guarda la foto en el historial. `GET` → `{ enCurso, analisis }` (historial sin fotos y cuántos análisis siguen esperando a la IA), `GET /{id}` → borrador sin llamar a la IA, `GET /{id}/foto`, `DELETE /{id}` |
-| `/api/bibliotecas` | `GET` (con estantes y cantidades), `POST {nombre, cantidadEstantes}`, `PUT /{id}`: solo quita estantes vacíos, `DELETE /{id}`: solo si está vacía |
+| `/api/bibliotecas` | `GET` (con estantes; `cantidadLibros` cuenta los presentes y `cantidadFuera` los que están afuera), `POST {nombre, cantidadEstantes}`, `PUT /{id}`: solo quita estantes vacíos, `DELETE /{id}`: solo si está vacía. Un libro afuera sigue ocupando su estante habitual. |
 | `/api/autores`, `/api/editoriales`, `/api/generos`, `/api/paises` | CRUD (listados ordenados alfabéticamente) |
-| `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por miembro de la familia (todavía sin pantalla en el frontend) |
+| `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por perfil (todavía sin pantalla en el frontend). Ya no hay `POST /api/usuarios`: los perfiles salen de `PERFILES`. |
 | `/api/config` | `{ analisisFotoDisponible, fotoMaxBytes, historialFotos }` (sin secretos) |
+
+**Quién hace cada cosa**: las operaciones que cambian dónde está un libro (alta, edición, mover, sacar, devolver, borrar) llevan el header `X-Perfil-Id` con el perfil activo. Sin él responden `400 PERFIL_REQUERIDO`, y con un perfil que no existe, `409 PERFIL_INEXISTENTE`. Ese perfil es el **actor** del evento; quién **tiene** el libro es otro dato (`tenedor`).
+
+**Concurrencia**: cada operación bloquea la fila del libro y guarda estado + evento en la misma transacción. Si dos personas lo sacan a la vez, una lo consigue y la otra recibe `409` con quién lo tiene. El mismo `clientRequestId` repetido (doble toque, reintento sin red) devuelve el resultado ya registrado sin duplicar el evento. Un `PUT` que cambia la ubicación con una `version` vieja se rechaza con `409` y dice dónde quedó el libro.
 
 `LibroRequest`: las relaciones se mandan como lista de **existentes o nuevos**:
 
@@ -190,7 +249,7 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 
 **Libros sin autor** (anónimos, institucionales como una constitución, u obras colectivas como una enciclopedia): se mandan con `"sinAutor": true` y `autores` vacía o sin enviar. Mandar `sinAutor: true` con autores, o ningún autor sin `sinAutor`, es un error de validación en `autores`. La carga por foto devuelve `sinAutor: true` solo cuando la IA reconoce que la obra no tiene autor; si simplemente no encontró al autor devuelve `sinAutor: false` con `autores` vacía y una advertencia.
 
-`LibroResponse` incluye los IDs de cada relación (`ubicacion.idUbicacion`, `autores[].idAutor`, …), así la edición no depende de los nombres, y `sinAutor` (true cuando el libro no tiene autores).
+`LibroResponse` incluye los IDs de cada relación (`ubicacion.idUbicacion`, `autores[].idAutor`, …), así la edición no depende de los nombres, y `sinAutor` (true cuando el libro no tiene autores). Además trae `estado`, `tenedor` (`{idUsuario, nombre, avatar}` o `null`), `fueraDesde` y `version`. Mientras está afuera, `ubicacion` es su estante habitual.
 
 ## ✨ Autor
 Desarrollado por Ramiro Abadie, para uso personal y familiar.

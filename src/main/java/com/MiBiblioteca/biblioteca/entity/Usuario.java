@@ -19,6 +19,14 @@ public class Usuario {
     @Column(nullable = false)
     private String nombre;
 
+    /** Posición en «¿Quién está usando la biblioteca?» (la de la configuración de la instalación). */
+    @Column(nullable = false)
+    private Integer orden = 0;
+
+    /** Clave del avatar (color + ícono) que se ve en el selector de perfiles. */
+    @Column(length = 30)
+    private String avatar;
+
     @ManyToMany
     @JoinTable(
         name = "usuario_libro_leido",

@@ -5,20 +5,26 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.MiBiblioteca.biblioteca.entity.*;
 import com.MiBiblioteca.biblioteca.entity.dto.*;
+import com.MiBiblioteca.biblioteca.enums.EstadoLibro;
+import com.MiBiblioteca.biblioteca.enums.TipoEvento;
+import com.MiBiblioteca.biblioteca.exceptions.ConflictException;
 import com.MiBiblioteca.biblioteca.exceptions.InvalidRequestException;
 import com.MiBiblioteca.biblioteca.exceptions.NotFoundException;
 import com.MiBiblioteca.biblioteca.repository.*;
 import com.MiBiblioteca.biblioteca.service.interfaces.LibroService;
+import com.MiBiblioteca.biblioteca.service.interfaces.PerfilService;
 import com.MiBiblioteca.biblioteca.service.mapper.DtoMapper;
 import com.MiBiblioteca.biblioteca.service.mapper.Texto;
 
@@ -34,6 +40,10 @@ public class LibroServiceImpl implements LibroService {
     private final GeneroRepository generoRepository;
     private final EditorialRepository editorialRepository;
     private final PaisRepository paisRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final EventoLibroRepository eventoRepository;
+    private final PerfilService perfilService;
+    private final RegistroEventos eventos;
     private final TransactionTemplate transactionTemplate;
 
     @Override
@@ -55,10 +65,11 @@ public class LibroServiceImpl implements LibroService {
      * entonces devuelve el libro creado por el primero).
      */
     @Override
-    public LibroResponse createLibro(LibroRequest request) {
+    public LibroResponse createLibro(LibroRequest request, Long idPerfil) {
         String clave = Texto.limpiar(request.getClientRequestId());
         try {
             return transactionTemplate.execute(status -> {
+                Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
                 if (clave != null) {
                     Optional<Libro> previo = libroRepository.findByClientRequestId(clave);
                     if (previo.isPresent()) return DtoMapper.toResponse(previo.get());
@@ -66,7 +77,9 @@ public class LibroServiceImpl implements LibroService {
                 Libro libro = new Libro();
                 libro.setClientRequestId(clave);
                 aplicar(libro, request);
-                return DtoMapper.toResponse(libroRepository.saveAndFlush(libro));
+                libroRepository.saveAndFlush(libro);
+                eventos.nuevo(TipoEvento.AGREGADO, libro, actor, null).destino(libro.getUbicacion()).guardar();
+                return DtoMapper.toResponse(libro);
             });
         } catch (DataIntegrityViolationException ex) {
             if (clave == null) throw ex;
@@ -76,31 +89,177 @@ public class LibroServiceImpl implements LibroService {
         }
     }
 
-    @Override
-    @Transactional
-    public LibroResponse updateLibro(Long id, LibroRequest request) {
-        Libro libro = buscarLibro(id);
-        aplicar(libro, request);
-        return DtoMapper.toResponse(libroRepository.save(libro));
-    }
+    // ── Operaciones sobre el ejemplar físico ─────────────────────────────────
+    //
+    // Todas bloquean la fila del libro (SELECT … FOR UPDATE) antes de leer su
+    // estado: dos personas que tocan a la vez «Lo estoy leyendo» se ejecutan
+    // de a una y la segunda ve que ya lo tiene la primera. READ_COMMITTED para
+    // que, después de esperar el bloqueo, también vea el evento que guardó la
+    // otra (un reintento con el mismo clientRequestId no duplica nada).
 
+    /**
+     * Mientras el libro está afuera no se cambia el estante habitual por
+     * edición: se hace al devolverlo, así la salida no se pierde. Con una
+     * versión vieja, cambiar la ubicación desharía una mudanza, salida o
+     * devolución hecha desde otro dispositivo: se rechaza.
+     */
     @Override
-    @Transactional
-    public LibroResponse moverLibro(Long id, Long ubicacionId) {
-        Libro libro = buscarLibro(id);
-        Ubicacion destino = ubicacionRepository.findById(ubicacionId)
-                .orElseThrow(() -> new InvalidRequestException(
-                        Map.of("ubicacionId", "El estante elegido ya no existe. Elegí otro.")));
-        libro.setUbicacion(destino);
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public LibroResponse updateLibro(Long id, LibroRequest request, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
+        Ubicacion origen = libro.getUbicacion();
+        boolean cambiaUbicacion = !Objects.equals(request.getUbicacionId(), origen.getIdUbicacion());
+        if (cambiaUbicacion && request.getVersion() != null && !request.getVersion().equals(libro.getVersion())) {
+            throw new ConflictException("Mientras editabas, alguien cambió dónde está «" + libro.getTitulo() + "»: "
+                    + estadoActual(libro) + ". Revisá la ubicación y volvé a guardar.");
+        }
+        if (cambiaUbicacion && libro.getEstado() != EstadoLibro.EN_ESTANTE) {
+            throw new InvalidRequestException(Map.of("ubicacionId", quienLoTiene(libro)
+                    + ". Para cambiarlo de estante, registrá la devolución eligiendo el estante nuevo."));
+        }
+        aplicar(libro, request);
+        libroRepository.saveAndFlush(libro);
+        if (cambiaUbicacion) {
+            eventos.nuevo(TipoEvento.MOVIDO, libro, actor, null).origen(origen).destino(libro.getUbicacion()).guardar();
+        }
         return DtoMapper.toResponse(libro);
     }
 
     @Override
-    @Transactional
-    public void deleteLibro(Long id) {
-        Libro libro = buscarLibro(id);
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public LibroResponse moverLibro(Long id, MoverLibroRequest request, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
+        String clave = Texto.limpiar(request.getClientRequestId());
+        if (yaRegistrado(clave)) return DtoMapper.toResponse(libro);
+
+        Ubicacion destino = buscarEstante(request.getUbicacionId());
+        if (libro.getEstado() != EstadoLibro.EN_ESTANTE) {
+            throw new ConflictException(quienLoTiene(libro)
+                    + ". Cuando vuelva, registrá la devolución eligiendo el estante nuevo.");
+        }
+        Ubicacion origen = libro.getUbicacion();
+        if (origen.getIdUbicacion().equals(destino.getIdUbicacion())) return DtoMapper.toResponse(libro);
+
+        libro.setUbicacion(destino);
+        libroRepository.saveAndFlush(libro);
+        eventos.nuevo(TipoEvento.MOVIDO, libro, actor, clave).origen(origen).destino(destino).guardar();
+        return DtoMapper.toResponse(libro);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public LibroResponse sacarLibro(Long id, SalidaLibroRequest request, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
+        EstadoLibro modo = request.getModo();
+        if (modo == EstadoLibro.EN_ESTANTE) {
+            throw new InvalidRequestException(Map.of("modo", "Para volver a ponerlo en el estante usá «Devolver al estante»"));
+        }
+        String clave = Texto.limpiar(request.getClientRequestId());
+        if (yaRegistrado(clave)) return DtoMapper.toResponse(libro);
+
+        Usuario tenedor = request.getTenedorId() == null || request.getTenedorId().equals(actor.getIdUsuario())
+                ? actor
+                : usuarioRepository.findById(request.getTenedorId()).orElseThrow(() -> new InvalidRequestException(
+                        Map.of("tenedorId", "La persona elegida ya no tiene perfil. Elegí otra.")));
+        TipoEvento tipo = modo == EstadoLibro.LEYENDO ? TipoEvento.LEYENDO : TipoEvento.FUERA;
+
+        if (libro.getEstado() == EstadoLibro.EN_ESTANTE) {
+            libro.setEstado(modo);
+            libro.setTenedor(tenedor);
+            libro.setFueraDesde(eventos.ahora());
+            libroRepository.saveAndFlush(libro);
+            eventos.nuevo(tipo, libro, actor, clave).tenedor(tenedor).origen(libro.getUbicacion()).guardar();
+        } else if (libro.getTenedor().getIdUsuario().equals(tenedor.getIdUsuario())) {
+            // Ya lo tiene esa persona: solo cambia si lo está leyendo o no
+            if (libro.getEstado() != modo) {
+                libro.setEstado(modo);
+                libroRepository.saveAndFlush(libro);
+                eventos.nuevo(tipo, libro, actor, clave).tenedor(tenedor).guardar();
+            }
+        } else {
+            throw new ConflictException("«" + libro.getTitulo() + "» ya no está en el estante. " + quienLoTiene(libro) + ".");
+        }
+        return DtoMapper.toResponse(libro);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public LibroResponse devolverLibro(Long id, DevolucionLibroRequest request, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
+        String clave = Texto.limpiar(request.getClientRequestId());
+        if (yaRegistrado(clave)) return DtoMapper.toResponse(libro);
+
+        if (libro.getEstado() == EstadoLibro.EN_ESTANTE) {
+            String quien = eventoRepository.findFirstByLibro_IdLibroOrderByFechaDescIdEventoDesc(id)
+                    .filter(e -> e.getTipo() == TipoEvento.DEVUELTO)
+                    .map(e -> " Lo devolvió " + e.getActorNombre() + ".")
+                    .orElse("");
+            throw new ConflictException("«" + libro.getTitulo() + "» ya está en su estante: "
+                    + lugar(libro.getUbicacion()) + "." + quien);
+        }
+        Ubicacion habitual = libro.getUbicacion();
+        Ubicacion destino = request.getUbicacionId() == null ? habitual : buscarEstante(request.getUbicacionId());
+        Usuario loTenia = libro.getTenedor();
+
+        libro.setUbicacion(destino);
+        libro.setEstado(EstadoLibro.EN_ESTANTE);
+        libro.setTenedor(null);
+        libro.setFueraDesde(null);
+        libroRepository.saveAndFlush(libro);
+        eventos.nuevo(TipoEvento.DEVUELTO, libro, actor, clave)
+                .tenedor(loTenia)
+                // origen: el estante habitual anterior, solo si cambió
+                .origen(habitual.getIdUbicacion().equals(destino.getIdUbicacion()) ? null : habitual)
+                .destino(destino)
+                .guardar();
+        return DtoMapper.toResponse(libro);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deleteLibro(Long id, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
+        // El historial del libro se conserva (con su título) y queda este último evento
+        eventos.nuevo(TipoEvento.ELIMINADO, libro, actor, null).sinLibro()
+                .origen(libro.getUbicacion()).tenedor(libro.getTenedor()).guardar();
         libroRepository.quitarDeLeidos(id);
         libroRepository.delete(libro);
+    }
+
+    private Libro bloquearLibro(Long id) {
+        return libroRepository.bloquear(id).orElseThrow(() -> new NotFoundException("Libro no encontrado"));
+    }
+
+    private boolean yaRegistrado(String clientRequestId) {
+        return clientRequestId != null && eventoRepository.findByClientRequestId(clientRequestId).isPresent();
+    }
+
+    private Ubicacion buscarEstante(Long ubicacionId) {
+        return ubicacionRepository.findById(ubicacionId).orElseThrow(() -> new InvalidRequestException(
+                Map.of("ubicacionId", "El estante elegido ya no existe. Elegí otro.")));
+    }
+
+    /** «Lo está leyendo Luli» / «Está fuera del estante: lo tiene Luli». */
+    private static String quienLoTiene(Libro libro) {
+        String nombre = libro.getTenedor() != null ? libro.getTenedor().getNombre() : "alguien";
+        return libro.getEstado() == EstadoLibro.LEYENDO
+                ? "Lo está leyendo " + nombre
+                : "Está fuera del estante: lo tiene " + nombre;
+    }
+
+    private static String estadoActual(Libro libro) {
+        return libro.getEstado() == EstadoLibro.EN_ESTANTE
+                ? "ahora está en " + lugar(libro.getUbicacion())
+                : quienLoTiene(libro).substring(0, 1).toLowerCase() + quienLoTiene(libro).substring(1);
+    }
+
+    private static String lugar(Ubicacion u) {
+        return u.getBiblioteca().getNombre() + " · Estante " + u.getEstante();
     }
 
     private Libro buscarLibro(Long id) {

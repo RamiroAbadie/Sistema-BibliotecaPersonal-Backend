@@ -48,7 +48,16 @@ public abstract class IntegrationTestBase {
     @Autowired protected ObjectMapper json;
     @Autowired protected JdbcTemplate jdbc;
 
+    /** Header con el perfil activo que registra la actividad. */
+    public static final String PERFIL = "X-Perfil-Id";
+
     protected long contar(String tabla) {
         return jdbc.queryForObject("select count(*) from " + tabla, Long.class);
+    }
+
+    /** Un perfil de prueba insertado directo en la base (no hay alta pública de perfiles). */
+    protected long crearPerfil(String nombre) {
+        jdbc.update("insert into usuario (nombre) values (?)", nombre);
+        return jdbc.queryForObject("select max(id_usuario) from usuario where nombre = ?", Long.class, nombre);
     }
 }

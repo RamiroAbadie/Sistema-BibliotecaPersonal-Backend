@@ -52,6 +52,13 @@ public class LibroRequest {
     @Size(max = 20, message = "Hasta 20 editoriales por libro")
     private List<@Valid @NotNull EditorialInput> editoriales;
 
+    /**
+     * Opcional en el PUT: la {@code version} del libro que se estaba editando.
+     * Si mientras tanto alguien lo movió, lo sacó o lo devolvió, una edición
+     * que cambia la ubicación se rechaza en lugar de deshacer ese cambio.
+     */
+    private Long version;
+
     /** Opcional. Identificador único del borrador para que un doble envío no duplique el libro. */
     @Size(max = 64)
     @Pattern(regexp = "[A-Za-z0-9-]*", message = "clientRequestId inválido")

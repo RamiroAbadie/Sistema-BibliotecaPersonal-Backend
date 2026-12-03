@@ -24,12 +24,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 class LibroApiIntegrationTest extends IntegrationTestBase {
 
+    private long perfil;
     private long estanteA;
     private long estanteB;
     private long idBiblioteca;
 
     @BeforeEach
     void prepararBiblioteca() throws Exception {
+        perfil = crearPerfil("Perfil " + UUID.randomUUID());
         JsonNode bib = leer(enviar("/api/bibliotecas", Map.of("nombre", "Living " + UUID.randomUUID(), "cantidadEstantes", 3))
                 .andExpect(status().isCreated()));
         idBiblioteca = bib.get("idBiblioteca").asLong();
@@ -106,7 +108,7 @@ class LibroApiIntegrationTest extends IntegrationTestBase {
                 List.of(Map.of("nombre", "Autora Agregada", "sexo", "F", "paisNombre", "Argentina")),
                 List.of(Map.of("descripcion", "Novela")),
                 List.of(Map.of("nombre", "Editorial Test", "paisNombre", "Argentina")));
-        JsonNode editado = leer(mvc.perform(put("/api/libros/" + creado.get("idLibro").asLong())
+        JsonNode editado = leer(mvc.perform(put("/api/libros/" + creado.get("idLibro").asLong()).header(PERFIL, perfil)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(conAutor)))
                 .andExpect(status().isOk()));
         assertThat(editado.get("sinAutor").asBoolean()).isFalse();
@@ -215,24 +217,24 @@ class LibroApiIntegrationTest extends IntegrationTestBase {
                 List.of(Map.of("idAutor", idAutor)),
                 List.of(Map.of("idGenero", creado.at("/generos/0/idGenero").asLong())),
                 List.of(Map.of("idEditorial", creado.at("/editoriales/0/idEditorial").asLong())));
-        JsonNode editado = leer(mvc.perform(put("/api/libros/" + id).contentType(MediaType.APPLICATION_JSON)
+        JsonNode editado = leer(mvc.perform(put("/api/libros/" + id).header(PERFIL, perfil).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(edicion))).andExpect(status().isOk()));
         assertThat(editado.get("titulo").asText()).isEqualTo("Editado");
         assertThat(editado.at("/autores/0/idAutor").asLong()).isEqualTo(idAutor);
 
         // PUT parcial (como hacía el viejo updateBookLocation) NO cumple el contrato: 400
-        mvc.perform(put("/api/libros/" + id).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(put("/api/libros/" + id).header(PERFIL, perfil).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"ubicacionId\":" + estanteB + "}"))
                 .andExpect(status().isBadRequest());
 
         // El contrato correcto para mover es PATCH /ubicacion
-        JsonNode movido = leer(mvc.perform(patch("/api/libros/" + id + "/ubicacion").contentType(MediaType.APPLICATION_JSON)
+        JsonNode movido = leer(mvc.perform(patch("/api/libros/" + id + "/ubicacion").header(PERFIL, perfil).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"ubicacionId\":" + estanteB + "}")).andExpect(status().isOk()));
         assertThat(movido.at("/ubicacion/idUbicacion").asLong()).isEqualTo(estanteB);
         assertThat(movido.get("titulo").asText()).isEqualTo("Editado");
         assertThat(movido.at("/autores/0/idAutor").asLong()).isEqualTo(idAutor);
 
-        mvc.perform(patch("/api/libros/" + id + "/ubicacion").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(patch("/api/libros/" + id + "/ubicacion").header(PERFIL, perfil).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"ubicacionId\":999999}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.ubicacionId").exists());
@@ -245,7 +247,7 @@ class LibroApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("NO_ENCONTRADO"))
                 .andExpect(jsonPath("$.message").value("Libro no encontrado"));
         mvc.perform(get("/api/autores/987654")).andExpect(status().isNotFound());
-        mvc.perform(delete("/api/libros/987654")).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/libros/987654").header(PERFIL, perfil)).andExpect(status().isNotFound());
         mvc.perform(delete("/api/deseados/987654")).andExpect(status().isNotFound());
         mvc.perform(get("/api/libros/abc")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/no-existe")).andExpect(status().isNotFound());
@@ -254,11 +256,11 @@ class LibroApiIntegrationTest extends IntegrationTestBase {
     @Test
     void borrarLibroLeidoLoQuitaDeLeidos() throws Exception {
         long id = leer(enviar("/api/libros", libroSimple("Leído y borrado", estanteA))).get("idLibro").asLong();
-        long usuario = leer(enviar("/api/usuarios", Map.of("nombre", "Lectora"))).get("idUsuario").asLong();
+        long usuario = crearPerfil("Lectora");
         mvc.perform(post("/api/usuarios/" + usuario + "/leidos/" + id)).andExpect(status().isOk());
         mvc.perform(post("/api/usuarios/" + usuario + "/leidos/" + id)).andExpect(status().isOk()); // sin duplicar
 
-        mvc.perform(delete("/api/libros/" + id)).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/libros/" + id).header(PERFIL, perfil)).andExpect(status().isNoContent());
         mvc.perform(get("/api/libros/" + id)).andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("select count(*) from usuario_libro_leido where id_libro = ?", Long.class, id)).isZero();
     }
@@ -317,6 +319,7 @@ class LibroApiIntegrationTest extends IntegrationTestBase {
 
     private ResultActions enviar(String url, Object body) throws Exception {
         return mvc.perform(post(url)
+                .header(PERFIL, perfil)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(body)));
     }

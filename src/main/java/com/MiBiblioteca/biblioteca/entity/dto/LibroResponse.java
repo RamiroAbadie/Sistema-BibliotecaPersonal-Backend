@@ -1,6 +1,9 @@
 package com.MiBiblioteca.biblioteca.entity.dto;
 
+import java.time.Instant;
 import java.util.List;
+
+import com.MiBiblioteca.biblioteca.enums.EstadoLibro;
 
 import lombok.Data;
 
@@ -13,7 +16,15 @@ public class LibroResponse {
     private Long idLibro;
     private String titulo;
     private Integer paginas;
+    /** Estante habitual: donde va el libro (también mientras está afuera). */
     private UbicacionResponse ubicacion;
+    /** Dónde está ahora: EN_ESTANTE, LEYENDO o FUERA. */
+    private EstadoLibro estado;
+    /** Quién lo tiene mientras está afuera. */
+    private PerfilResponse tenedor;
+    private Instant fueraDesde;
+    /** Mandarla en el PUT para detectar ediciones sobre datos viejos. */
+    private Long version;
     private List<AutorResponse> autores;
     /** true si el libro no tiene autores (anónimo, institucional u obra colectiva). */
     private boolean sinAutor;

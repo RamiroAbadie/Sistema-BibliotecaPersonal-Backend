@@ -27,7 +27,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 /**
  * Camino de migración de una biblioteca existente: base con el esquema
  * anterior (sin historial de Flyway) → arranca la app → Flyway la toma como
- * versión 1, aplica V2 y la app funciona con los datos intactos.
+ * versión 1, aplica V2…V6 y la app funciona con los datos intactos. Arranca
+ * con PERFILES configurados, como una instalación que se actualiza: el perfil
+ * que ya existía se reutiliza con su ID y sus leídos.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -45,6 +47,7 @@ class MigracionDesdeBaseExistenteTest {
         r.add("spring.datasource.url", LEGACY::getJdbcUrl);
         r.add("spring.datasource.username", LEGACY::getUsername);
         r.add("spring.datasource.password", LEGACY::getPassword);
+        r.add("app.perfiles.nombres", () -> "Ramiro,Luli,Alejandro,Teresa");
     }
 
     @Autowired MockMvc mvc;
@@ -56,7 +59,7 @@ class MigracionDesdeBaseExistenteTest {
         // Flyway: línea base en 1 (no re-ejecuta V1 sobre la base existente) + V2
         List<String> versiones = jdbc.queryForList(
                 "select concat(version, ':', type) from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertThat(versiones).startsWith("1:BASELINE").contains("2:SQL", "3:SQL", "4:SQL");
+        assertThat(versiones).startsWith("1:BASELINE").contains("2:SQL", "3:SQL", "4:SQL", "5:SQL", "6:SQL");
 
         // V3: géneros base sin duplicar los que ya existían ("Historia") ni tocar sus IDs
         assertThat(jdbc.queryForObject("select count(*) from genero where descripcion = 'Historia'", Long.class)).isEqualTo(1);
@@ -98,8 +101,19 @@ class MigracionDesdeBaseExistenteTest {
         // El país «-» sigue: lo usa la editorial comodín
         assertThat(porId.get(2L).at("/editoriales/0/nombre").asText()).isEqualTo("Sin editorial");
 
+        // V6: todos los libros en su estante registrado, sin tenencias y con el historial vacío
+        assertThat(libros).allMatch(l -> l.get("estado").asText().equals("EN_ESTANTE") && l.get("tenedor").isNull());
+        assertThat(jdbc.queryForObject("select count(*) from evento_libro", Long.class)).isZero();
+
+        // Perfiles: el usuario que ya existía conserva su ID y sus leídos; se suman los nuevos en orden
+        JsonNode perfiles = json.readTree(mvc.perform(get("/api/perfiles")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(perfiles).extracting(p -> p.get("nombre").asText()).containsExactly("Ramiro", "Luli", "Alejandro", "Teresa");
+        assertThat(perfiles.get(0).get("idUsuario").asLong()).isEqualTo(2);
+
         // Leídos sin duplicados y la tabla residual intacta
         assertThat(jdbc.queryForObject("select count(*) from usuario_libro_leido", Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from usuario_libro_leido where id_usuario = 2", Long.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from sysdiagrams", Long.class)).isEqualTo(1);
 
         // Después de migrar se pueden crear estantes nuevos (la PK ahora es AUTO_INCREMENT)

@@ -7,14 +7,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.MiBiblioteca.biblioteca.entity.Libro;
 import com.MiBiblioteca.biblioteca.entity.Usuario;
-import com.MiBiblioteca.biblioteca.entity.dto.UsuarioRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.UsuarioResponse;
 import com.MiBiblioteca.biblioteca.exceptions.NotFoundException;
 import com.MiBiblioteca.biblioteca.repository.LibroRepository;
 import com.MiBiblioteca.biblioteca.repository.UsuarioRepository;
 import com.MiBiblioteca.biblioteca.service.interfaces.UsuarioService;
 import com.MiBiblioteca.biblioteca.service.mapper.DtoMapper;
-import com.MiBiblioteca.biblioteca.service.mapper.Texto;
 
 import lombok.RequiredArgsConstructor;
 
@@ -25,13 +23,6 @@ public class UsuarioServiceImpl implements UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final LibroRepository libroRepository;
-
-    @Override
-    public UsuarioResponse crearUsuario(UsuarioRequest request) {
-        Usuario usuario = new Usuario();
-        usuario.setNombre(Texto.limpiar(request.getNombre()));
-        return DtoMapper.toResponse(usuarioRepository.save(usuario));
-    }
 
     @Override
     @Transactional(readOnly = true)
