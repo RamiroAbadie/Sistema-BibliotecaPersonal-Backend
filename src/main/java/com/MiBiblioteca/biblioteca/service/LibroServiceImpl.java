@@ -259,7 +259,7 @@ public class LibroServiceImpl implements LibroService {
     }
 
     private static String lugar(Ubicacion u) {
-        return u.getBiblioteca().getNombre() + " · Estante " + u.getEstante();
+        return u.lugarCompleto();
     }
 
     private Libro buscarLibro(Long id) {

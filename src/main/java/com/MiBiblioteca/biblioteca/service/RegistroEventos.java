@@ -58,6 +58,7 @@ public class RegistroEventos {
             e.setOrigen(u);
             e.setOrigenBiblioteca(u != null ? u.getBiblioteca().getNombre() : null);
             e.setOrigenEstante(u != null ? u.getEstante() : null);
+            e.setOrigenEtiqueta(u != null ? u.etiqueta() : null);
             return this;
         }
 
@@ -65,6 +66,7 @@ public class RegistroEventos {
             e.setDestino(u);
             e.setDestinoBiblioteca(u != null ? u.getBiblioteca().getNombre() : null);
             e.setDestinoEstante(u != null ? u.getEstante() : null);
+            e.setDestinoEtiqueta(u != null ? u.etiqueta() : null);
             return this;
         }
 

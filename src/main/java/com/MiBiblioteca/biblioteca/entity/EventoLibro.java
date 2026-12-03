@@ -62,6 +62,10 @@ public class EventoLibro {
 
     private Integer origenEstante;
 
+    /** «Estante 2», «Nivel de abajo»; null si el lugar tenía una sola parte. */
+    @Column(length = 60)
+    private String origenEtiqueta;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "id_ubicacion_destino")
     private Ubicacion destino;
@@ -70,6 +74,9 @@ public class EventoLibro {
     private String destinoBiblioteca;
 
     private Integer destinoEstante;
+
+    @Column(length = 60)
+    private String destinoEtiqueta;
 
     @Column(unique = true, length = 64)
     private String clientRequestId;

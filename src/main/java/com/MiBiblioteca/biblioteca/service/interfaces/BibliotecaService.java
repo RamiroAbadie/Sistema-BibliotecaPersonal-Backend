@@ -11,7 +11,7 @@ public interface BibliotecaService {
 
     BibliotecaResponse createBiblioteca(BibliotecaRequest request);
 
-    /** Renombra y ajusta la cantidad de estantes (solo quita estantes vacíos). */
+    /** Renombra, cambia tipo y color, y la forma del mueble (solo quita estantes vacíos). */
     BibliotecaResponse updateBiblioteca(Long id, BibliotecaRequest request);
 
     void deleteBiblioteca(Long id);

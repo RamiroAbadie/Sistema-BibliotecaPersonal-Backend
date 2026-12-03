@@ -31,6 +31,8 @@ public final class DtoMapper {
         dto.setEstante(ubicacion.getEstante());
         dto.setIdBiblioteca(ubicacion.getBiblioteca().getIdBiblioteca());
         dto.setBiblioteca(ubicacion.getBiblioteca().getNombre());
+        dto.setTipo(ubicacion.getBiblioteca().getTipo());
+        dto.setEtiqueta(ubicacion.etiqueta());
         return dto;
     }
 
@@ -95,16 +97,16 @@ public final class DtoMapper {
         if (e.getTenedorNombre() != null) {
             dto.setTenedor(new EventoResponse.Persona(e.getTenedor() != null ? e.getTenedor().getIdUsuario() : null, e.getTenedorNombre()));
         }
-        if (e.getOrigenBiblioteca() != null) dto.setOrigen(lugar(e.getOrigen(), e.getOrigenBiblioteca(), e.getOrigenEstante()));
-        if (e.getDestinoBiblioteca() != null) dto.setDestino(lugar(e.getDestino(), e.getDestinoBiblioteca(), e.getDestinoEstante()));
+        if (e.getOrigenBiblioteca() != null) dto.setOrigen(lugar(e.getOrigen(), e.getOrigenBiblioteca(), e.getOrigenEstante(), e.getOrigenEtiqueta()));
+        if (e.getDestinoBiblioteca() != null) dto.setDestino(lugar(e.getDestino(), e.getDestinoBiblioteca(), e.getDestinoEstante(), e.getDestinoEtiqueta()));
         return dto;
     }
 
-    private static EventoResponse.Lugar lugar(Ubicacion u, String biblioteca, Integer estante) {
+    private static EventoResponse.Lugar lugar(Ubicacion u, String biblioteca, Integer estante, String etiqueta) {
         return new EventoResponse.Lugar(
                 u != null ? u.getIdUbicacion() : null,
                 u != null ? u.getBiblioteca().getIdBiblioteca() : null,
-                biblioteca, estante);
+                biblioteca, estante, etiqueta);
     }
 
     public static UsuarioResponse toResponse(Usuario usuario) {

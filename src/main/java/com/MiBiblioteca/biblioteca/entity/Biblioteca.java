@@ -3,11 +3,16 @@ package com.MiBiblioteca.biblioteca.entity;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.MiBiblioteca.biblioteca.enums.TipoLugar;
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
-/** Un mueble físico de la casa (biblioteca, estantería). Sus estantes son las {@link Ubicacion}. */
+/**
+ * Un lugar de la casa donde se guardan libros: una biblioteca, una mesa, una
+ * caja, una pila. Sus partes (estantes, niveles...) son las {@link Ubicacion}.
+ */
 @Getter
 @Setter
 @Entity
@@ -25,6 +30,14 @@ public class Biblioteca {
 
     @Column(nullable = false)
     private Integer orden;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private TipoLugar tipo = TipoLugar.BIBLIOTECA;
+
+    /** #RRGGBB del mueble; null = la madera del tema. */
+    @Column(length = 7)
+    private String color;
 
     @OneToMany(mappedBy = "biblioteca", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("estante ASC")

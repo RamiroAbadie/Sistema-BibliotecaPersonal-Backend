@@ -28,5 +28,6 @@ public class EventoResponse {
 
     public record Persona(Long idUsuario, String nombre) { }
 
-    public record Lugar(Long idUbicacion, Long idBiblioteca, String biblioteca, Integer estante) { }
+    /** etiqueta: cómo se llamaba el estante («Estante 2»); null si el lugar tenía una sola parte. */
+    public record Lugar(Long idUbicacion, Long idBiblioteca, String biblioteca, Integer estante, String etiqueta) { }
 }

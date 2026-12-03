@@ -79,6 +79,16 @@ class MigracionDesdeEsquemaVigenteTest {
     }
 
     @Test
+    void losEstantesExistentesQuedanEnUnaColumnaSinHuecos() {
+        // V8: la biblioteca es de tipo BIBLIOTECA con la madera del tema, y los
+        // estantes 1, 2 y 4 quedan apilados (filas 0, 1, 2) en una columna de 2 de ancho.
+        assertThat(jdbc.queryForMap("select tipo, color from biblioteca where id_biblioteca = 1"))
+                .containsEntry("tipo", "BIBLIOTECA").containsEntry("color", null);
+        assertThat(jdbc.queryForList("select concat(estante, '@', columna, ',', fila, ' ', ancho, 'x', alto) from ubicacion where id_biblioteca = 1 order by estante", String.class))
+                .containsExactly("1@0,0 2x1", "2@0,1 2x1", "4@0,2 2x1");
+    }
+
+    @Test
     void laBaseImpideUnaTenenciaIncoherente() {
         // Afuera sin responsable, o en el estante con alguien: lo rechaza la base aunque falle el código
         assertThatThrownBy(() -> jdbc.update("update libro set estado = 'LEYENDO' where id_libro = 2"))

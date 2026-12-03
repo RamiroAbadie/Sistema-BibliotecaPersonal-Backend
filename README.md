@@ -31,7 +31,7 @@ Antes del primer arranque, poné en `.env` quiénes usan la biblioteca (ver [Per
 PERFILES=Ana,Bruno,Carla
 ```
 
-Abrí **http://localhost:8080**: aparece «¿Quién está usando la biblioteca?» con esos perfiles. La primera vez la base está vacía: en **Estantes → Nueva biblioteca** creás cada mueble con su cantidad de estantes, y ya podés agregar libros.
+Abrí **http://localhost:8080**: aparece «¿Quién está usando la biblioteca?» con esos perfiles. La primera vez la base está vacía: en **Estantes → Nuevo lugar** creás cada biblioteca, mesa, caja o pila con la forma que tiene en la realidad, y ya podés agregar libros.
 
 ### 📱 Desde el celular u otra compu de la casa
 
@@ -137,6 +137,7 @@ El esquema ahora se versiona con **Flyway** (`src/main/resources/db/migration`):
 - `V4__libros_sin_autor.sql`: reemplaza el autor comodín «Sin autor» por libros sin autores (`sinAutor`). Borra ese autor y sus vínculos; el país «-» y la editorial «Sin editorial» no se tocan.
 - `V5__historial_analisis_foto.sql`: tabla `analisis_foto` con las últimas fotos analizadas y la respuesta de la IA. No toca datos existentes.
 - `V6__perfiles_tenencia_y_actividad.sql`: orden e ícono de cada perfil (`usuario`); estado del libro (`EN_ESTANTE`, `LEYENDO`, `FUERA`), quién lo tiene, desde cuándo y una versión para detectar ediciones simultáneas (`libro`); y la tabla `evento_libro` con el historial. Todos los libros quedan «en el estante», en el mismo estante de siempre. El historial guarda los nombres del momento: renombrar o borrar un libro, un perfil o una biblioteca no cambia lo que dicen los eventos viejos.
+- `V8__lugares_y_forma_de_los_muebles.sql`: cada lugar tiene un `tipo` (`BIBLIOTECA`, `MESA`, `CAJA`, `PILA`) y un `color`; cada estante, su posición en una grilla (`columna`, `fila` desde abajo, `ancho`, `alto`), un nombre y un color opcionales. Los estantes existentes quedan como estaban (una columna, en el mismo orden) y los libros no se tocan. El historial guarda también cómo se llamaba el estante; los eventos anteriores se completan con «Estante N».
 
 Con una base existente sin historial de Flyway, la toma como versión 1 y aplica de V2 en adelante. Con una base vacía, las aplica todas.
 
@@ -204,7 +205,7 @@ También se puede configurar por variables de entorno: `DB_URL`, `DB_USER`, `DB_
 
 Necesitan Docker corriendo, porque levantan un **MySQL 8.4 real** con Testcontainers. Cubren:
 - API: altas con relaciones nuevas atómicas, validación por campo, IDs inexistentes, idempotencia concurrente, edición por ID, PATCH de ubicación, 404 vs 500 vs 409.
-- **Migración**: base con el esquema viejo y casos borde (referencias duplicadas, sin número, con espacios) → V2; y una base en V5 con datos → V6, que conserva todo y rechaza estados incoherentes.
+- **Migración**: base con el esquema viejo y casos borde (referencias duplicadas, sin número, con espacios) → V2; y una base en V5 con datos → V6 y V8, que conserva todo, deja los estantes en una columna sin huecos y rechaza estados incoherentes.
 - **Familia**: el recorrido completo con cuatro perfiles (mover, sacar, ver el historial, devolver), devolución a otro estante, dos salidas simultáneas (una gana, la otra recibe 409, un solo evento), doble toque y reintento con la misma clave, perfil faltante o inexistente, edición con datos viejos, bibliotecas con libros afuera, historial que sobrevive a renombres y borrados, y la carga de perfiles repetida.
 - **OpenAI con un servidor falso**: request real (Responses + `json_schema` estricto + imagen), que analizar no escriba en la base, errores 401/429/500, rechazo, respuesta incompleta, timeout, foto inválida y que ni la clave ni la foto aparezcan en los logs. Historial: la misma foto no se paga dos veces (ni en paralelo), `forzar`, límite de entradas, retomar recalculando el catálogo y borrar.
 
@@ -226,7 +227,7 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 | `/api/libros/{id}/devolucion` | `POST {ubicacionId?, clientRequestId}`: a su estante habitual o a otro, que pasa a ser el habitual |
 | `/api/libros/{id}/eventos`, `/api/actividad?limite=60` | Historial del libro y actividad reciente de la casa (lo más nuevo primero) |
 | `/api/libros/analisis-foto` | `POST` multipart (`foto`, `?forzar=true` opcional) → borrador (`analisisId`, `reutilizado`); no crea libros, guarda la foto en el historial. `GET` → `{ enCurso, analisis }` (historial sin fotos y cuántos análisis siguen esperando a la IA), `GET /{id}` → borrador sin llamar a la IA, `GET /{id}/foto`, `DELETE /{id}` |
-| `/api/bibliotecas` | `GET` (con estantes; `cantidadLibros` cuenta los presentes y `cantidadFuera` los que están afuera), `POST {nombre, cantidadEstantes}`, `PUT /{id}`: solo quita estantes vacíos, `DELETE /{id}`: solo si está vacía. Un libro afuera sigue ocupando su estante habitual. |
+| `/api/bibliotecas` | Lugares donde se guardan libros. `GET` (con estantes; `cantidadLibros` cuenta los presentes y `cantidadFuera` los que están afuera; cada estante trae su posición en la grilla y su `etiqueta`), `POST`/`PUT /{id}` con `{nombre, tipo?, color?, estantes: [{idUbicacion?, columna, fila, ancho, alto, nombre?, color?}]}` o, para una columna simple, `{nombre, cantidadEstantes}`. `tipo`: `BIBLIOTECA`, `MESA`, `CAJA` o `PILA`; `color`: `#RRGGBB` o null (la madera de la app). Los estantes con `idUbicacion` se conservan con sus libros; los que faltan se quitan solo si están vacíos; no pueden encimarse. Los números se recalculan por posición (1 = abajo a la izquierda). `DELETE /{id}`: solo si está vacío. Un libro afuera sigue ocupando su estante habitual. |
 | `/api/autores`, `/api/editoriales`, `/api/generos`, `/api/paises` | CRUD (listados ordenados alfabéticamente) |
 | `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por perfil (todavía sin pantalla en el frontend). Ya no hay `POST /api/usuarios`: los perfiles salen de `PERFILES`. |
 | `/api/sello` | `GET`, `PUT {nombre, lema?, logo, iniciales?, tinta, direccion?}`: el sello de las etiquetas QR, uno para toda la casa. `direccion` es solo `http(s)://host[:puerto]` (lo que va dentro del QR); vacía = la del navegador |
