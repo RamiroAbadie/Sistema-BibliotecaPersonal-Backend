@@ -14,8 +14,8 @@ public class AutorRequest {
     @Size(max = 255)
     private String nombre;
 
-    // Obligatorio por API a propósito: la columna admite null solo por el
-    // autor comodín "Sin autor" cargado a mano.
+    // Obligatorio por API a propósito: la columna admite null solo por datos
+    // viejos. Un libro sin autor no usa un autor comodín: ver LibroRequest.sinAutor.
     @NotNull(message = "El sexo es obligatorio")
     private Sexo sexo;
 

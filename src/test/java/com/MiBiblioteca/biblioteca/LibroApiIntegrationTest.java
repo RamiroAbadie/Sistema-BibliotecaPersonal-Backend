@@ -78,9 +78,56 @@ class LibroApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.fieldErrors.titulo").value("Ingresá el título"))
                 .andExpect(jsonPath("$.fieldErrors.paginas").exists())
                 .andExpect(jsonPath("$.fieldErrors.ubicacionId").exists())
-                .andExpect(jsonPath("$.fieldErrors.autores").value("Agregá al menos un autor"))
+                .andExpect(jsonPath("$.fieldErrors.autores").value("Agregá al menos un autor o marcá el libro como sin autor"))
                 .andExpect(jsonPath("$.fieldErrors.generos").exists())
                 .andExpect(jsonPath("$.fieldErrors.editoriales").exists());
+    }
+
+    @Test
+    void libroSinAutorSeGuardaSinAutoresYSeEditaAConAutor() throws Exception {
+        long autores = contar("autor");
+        Map<String, Object> body = libro("Constitución de la Nación Argentina", 120, estanteA,
+                List.of(),
+                List.of(Map.of("descripcion", "Novela")),
+                List.of(Map.of("nombre", "Editorial Test", "paisNombre", "Argentina")));
+        body.put("sinAutor", true);
+
+        JsonNode creado = leer(enviar("/api/libros", body).andExpect(status().isCreated()));
+        assertThat(creado.get("autores")).isEmpty();
+        assertThat(creado.get("sinAutor").asBoolean()).isTrue();
+        assertThat(contar("autor")).isEqualTo(autores); // no se crea ningún autor comodín
+
+        // Sin la lista (null) también vale
+        body.remove("autores");
+        enviar("/api/libros", body).andExpect(status().isCreated());
+
+        // Se le puede agregar un autor después: deja de ser "sin autor"
+        Map<String, Object> conAutor = libro("Constitución de la Nación Argentina", 120, estanteA,
+                List.of(Map.of("nombre", "Autora Agregada", "sexo", "F", "paisNombre", "Argentina")),
+                List.of(Map.of("descripcion", "Novela")),
+                List.of(Map.of("nombre", "Editorial Test", "paisNombre", "Argentina")));
+        JsonNode editado = leer(mvc.perform(put("/api/libros/" + creado.get("idLibro").asLong())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(conAutor)))
+                .andExpect(status().isOk()));
+        assertThat(editado.get("sinAutor").asBoolean()).isFalse();
+        assertThat(editado.at("/autores/0/nombre").asText()).isEqualTo("Autora Agregada");
+    }
+
+    @Test
+    void sinAutorConAutoresEsError() throws Exception {
+        long libros = contar("libro"), autores = contar("autor");
+        Map<String, Object> body = libro("Contradictorio", 10, estanteA,
+                List.of(Map.of("nombre", "No debe quedar", "sexo", "M", "paisNombre", "Argentina")),
+                List.of(Map.of("descripcion", "Novela")),
+                List.of(Map.of("nombre", "Editorial Test", "paisNombre", "Argentina")));
+        body.put("sinAutor", true);
+
+        enviar("/api/libros", body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.autores")
+                        .value("Marcaste el libro como sin autor: quitá los autores o desmarcá la opción"));
+        assertThat(contar("libro")).isEqualTo(libros);
+        assertThat(contar("autor")).isEqualTo(autores);
     }
 
     @Test

@@ -19,8 +19,9 @@ public class Autor {
     private String nombre;
 
     /**
-     * Nullable en la base solo por el autor comodín "Sin autor" cargado a mano.
-     * Por API es obligatorio (AutorRequest y altas desde el formulario de libro).
+     * Nullable en la base por datos viejos (el antiguo autor comodín «Sin autor»,
+     * que V4 reemplazó por LibroRequest.sinAutor). Por API es obligatorio
+     * (AutorRequest y altas desde el formulario de libro).
      */
     @Enumerated(EnumType.STRING)
     private Sexo sexo;

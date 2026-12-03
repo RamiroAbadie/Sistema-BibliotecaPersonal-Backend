@@ -11,12 +11,17 @@ import com.MiBiblioteca.biblioteca.enums.Sexo;
  *
  * {@code paginasFuente}: "FOTO" si la cantidad estaba impresa, "INTERNET" si
  * se buscó (puede variar según la edición).
+ *
+ * {@code sinAutor}: la IA reconoció una obra sin autor personal (anónima,
+ * institucional o colectiva); {@code autores} viene vacía. No es lo mismo que
+ * "no se encontraron autores" (sinAutor false y autores vacía).
  */
 public record BorradorLibroResponse(
         String titulo,
         Integer paginas,
         String paginasFuente,
         List<Coincidencia> autores,
+        boolean sinAutor,
         List<Coincidencia> editoriales,
         List<Coincidencia> generosSugeridos,
         List<String> advertencias) {

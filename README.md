@@ -92,6 +92,8 @@ El esquema ahora se versiona con **Flyway** (`src/main/resources/db/migration`):
 - `V1__esquema_inicial.sql`: el esquema que ya tenías (igual al de tu backup).
 - `V2__bibliotecas_y_estantes.sql`: los muebles y estantes pasan a ser datos (`biblioteca` + `ubicacion(id_biblioteca, estante)`) en lugar del texto `"BR1->Estante 2"`. Se conservan los IDs de ubicación, así que los libros no se tocan. Además: PK autoincremental en `ubicacion`, `libro.client_request_id` y PK en `usuario_libro_leido`.
 
+- `V4__libros_sin_autor.sql`: reemplaza el autor comodín «Sin autor» por libros sin autores (`sinAutor`). Borra ese autor y sus vínculos; el país «-» y la editorial «Sin editorial» no se tocan.
+
 Con una base existente sin historial de Flyway, la toma como versión 1 y aplica solo V2. Con una base vacía, aplica V1 y V2.
 
 ### 1. Respaldá antes de migrar
@@ -179,7 +181,9 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 }
 ```
 
-`LibroResponse` incluye los IDs de cada relación (`ubicacion.idUbicacion`, `autores[].idAutor`, …), así la edición no depende de los nombres.
+**Libros sin autor** (anónimos, institucionales como una constitución, u obras colectivas como una enciclopedia): se mandan con `"sinAutor": true` y `autores` vacía o sin enviar. Mandar `sinAutor: true` con autores, o ningún autor sin `sinAutor`, es un error de validación en `autores`. La carga por foto devuelve `sinAutor: true` solo cuando la IA reconoce que la obra no tiene autor; si simplemente no encontró al autor devuelve `sinAutor: false` con `autores` vacía y una advertencia.
+
+`LibroResponse` incluye los IDs de cada relación (`ubicacion.idUbicacion`, `autores[].idAutor`, …), así la edición no depende de los nombres, y `sinAutor` (true cuando el libro no tiene autores).
 
 ## ✨ Autor
 Desarrollado por Ramiro Abadie, para uso personal y familiar.

@@ -121,7 +121,10 @@ public class LibroServiceImpl implements LibroService {
         Ubicacion ubicacion = ubicacionRepository.findById(req.getUbicacionId()).orElse(null);
         if (ubicacion == null) errores.put("ubicacionId", "El estante elegido ya no existe. Elegí otro.");
 
-        List<Autor> autores = resolverAutores(req.getAutores(), paises, errores);
+        // Sin autor: lista vacía (la coherencia con sinAutor ya la validó @AutoresOSinAutor)
+        List<Autor> autores = req.isSinAutor() || req.getAutores() == null
+                ? new ArrayList<>()
+                : resolverAutores(req.getAutores(), paises, errores);
         List<Editorial> editoriales = resolverEditoriales(req.getEditoriales(), paises, errores);
         List<Genero> generos = resolverGeneros(req.getGeneros(), errores);
 

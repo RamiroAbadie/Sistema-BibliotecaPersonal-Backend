@@ -73,6 +73,13 @@ public class OpenAiLibroExtractor {
             pronombres con que se la nombra). Si no lo encontrás y el nombre no lo deja claro, null.
               - pais: país de nacimiento o nacionalidad, como nombre del país en español \
             ("Argentina", "Estados Unidos"), nunca el gentilicio ("argentino").
+            - sinAutor: true SOLO si identificaste que la obra no tiene autor personal: anónima \
+            (por ejemplo, leyendas o relatos tradicionales sin autor reconocido), institucional u oficial \
+            (constituciones, leyes, códigos, documentos de un organismo) o colectiva sin autor acreditado \
+            (enciclopedias, diccionarios, obras de redacción). En ese caso autores es una lista vacía: \
+            no pongas "Anónimo", "Sin autor" ni el nombre de una institución o editorial como autor. \
+            Si el libro tiene autor pero no se ve en la foto, buscalo; si no lo encontrás, sinAutor es false \
+            y autores queda vacío: no saber quién es el autor no es lo mismo que un libro sin autor.
             - editoriales: el sello editorial impreso (sin "Editorial" delante salvo que forme parte del nombre). \
             pais: país de la sede del sello que publicó esta edición; si la foto muestra la ciudad o \
             "Impreso en ...", usalo como pista.
@@ -108,8 +115,13 @@ public class OpenAiLibroExtractor {
     }
 
     /** Datos leídos de la foto (y completados con internet), ya saneados. */
-    public record DatosFoto(boolean esLibro, String titulo, List<AutorFoto> autores, List<EditorialFoto> editoriales,
-                            Integer paginas, FuentePaginas paginasFuente, List<String> generos, String observaciones) { }
+    /**
+     * {@code sinAutor}: la IA identificó una obra sin autor personal (anónima,
+     * institucional o colectiva); entonces {@code autores} viene vacía.
+     */
+    public record DatosFoto(boolean esLibro, String titulo, List<AutorFoto> autores, boolean sinAutor,
+                            List<EditorialFoto> editoriales, Integer paginas, FuentePaginas paginasFuente,
+                            List<String> generos, String observaciones) { }
 
     /** {@code sexo} y {@code pais} pueden venir en null si no se encontraron. */
     public record AutorFoto(String nombre, Sexo sexo, String pais) { }
@@ -197,6 +209,7 @@ public class OpenAiLibroExtractor {
         propiedades.put("esLibro", Map.of("type", "boolean"));
         propiedades.put("titulo", textoONull);
         propiedades.put("autores", Map.of("type", "array", "items", objeto(autor)));
+        propiedades.put("sinAutor", Map.of("type", "boolean"));
         propiedades.put("editoriales", Map.of("type", "array", "items", objeto(editorial)));
         propiedades.put("paginas", Map.of("type", List.of("integer", "null")));
         propiedades.put("paginasFuente", Map.of("type", List.of("string", "null"), "enum", Arrays.asList("foto", "internet", null)));
@@ -268,10 +281,14 @@ public class OpenAiLibroExtractor {
             if (editoriales.size() == 5) break;
         }
 
+        // Si devolvió autores, manda lo leído: un libro con autores no es "sin autor"
+        boolean sinAutor = autores.isEmpty() && datos.path("sinAutor").asBoolean(false);
+
         return new DatosFoto(
                 datos.path("esLibro").asBoolean(true),
                 limpiar(datos.path("titulo"), 255),
                 autores,
+                sinAutor,
                 editoriales,
                 paginas,
                 fuente,

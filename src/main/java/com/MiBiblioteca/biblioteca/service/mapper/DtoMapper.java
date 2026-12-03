@@ -15,6 +15,7 @@ public final class DtoMapper {
         dto.setPaginas(libro.getPaginas());
         dto.setUbicacion(libro.getUbicacion() != null ? toResponse(libro.getUbicacion()) : null);
         dto.setAutores(libro.getAutores().stream().map(DtoMapper::toResponse).toList());
+        dto.setSinAutor(dto.getAutores().isEmpty());
         dto.setGeneros(libro.getGeneros().stream().map(DtoMapper::toResponse).toList());
         dto.setEditoriales(libro.getEditoriales().stream().map(DtoMapper::toResponse).toList());
         return dto;

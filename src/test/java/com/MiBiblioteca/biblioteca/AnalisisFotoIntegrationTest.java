@@ -117,7 +117,42 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.paginas").doesNotExist())
                 .andExpect(jsonPath("$.paginasFuente").doesNotExist())
                 .andExpect(jsonPath("$.autores").isEmpty())
+                // No encontrar autores no es lo mismo que un libro sin autor
+                .andExpect(jsonPath("$.sinAutor").value(false))
+                .andExpect(jsonPath("$.advertencias").value(org.hamcrest.Matchers.hasItem("No se encontraron autores en la foto.")))
                 .andExpect(jsonPath("$.advertencias[0]").value("La foto está borrosa."));
+    }
+
+    @Test
+    void libroSinAutorReconocidoPorLaIa() throws Exception {
+        OPENAI.responderSalida("""
+                {"esLibro":true,"titulo":"Constitución de la Nación Argentina","autores":[],"sinAutor":true,
+                 "editoriales":[],"paginas":120,"paginasFuente":"foto","generos":[],"observaciones":null}
+                """);
+        mvc.perform(multipart("/api/libros/analisis-foto").file(foto(JPEG, "image/jpeg")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sinAutor").value(true))
+                .andExpect(jsonPath("$.autores").isEmpty())
+                .andExpect(jsonPath("$.advertencias").value(org.hamcrest.Matchers.hasItem(
+                        org.hamcrest.Matchers.startsWith("Se identificó como un libro sin autor"))))
+                .andExpect(jsonPath("$.advertencias").value(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.hasItem("No se encontraron autores en la foto."))));
+
+        JsonNode esquema = json.readTree(OPENAI.ultimoBody()).at("/text/format/schema");
+        assertThat(esquema.at("/properties/sinAutor/type").asText()).isEqualTo("boolean");
+        assertThat(esquema.get("required").toString()).contains("\"sinAutor\"");
+    }
+
+    @Test
+    void siLaIaDevuelveAutoresNoEsSinAutor() throws Exception {
+        OPENAI.responderSalida("""
+                {"esLibro":true,"titulo":"Robin Hood","autores":[{"nombre":"Howard Pyle","sexo":"M","pais":"Estados Unidos"}],
+                 "sinAutor":true,"editoriales":[],"paginas":null,"paginasFuente":null,"generos":[],"observaciones":null}
+                """);
+        mvc.perform(multipart("/api/libros/analisis-foto").file(foto(JPEG, "image/jpeg")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sinAutor").value(false))
+                .andExpect(jsonPath("$.autores[0].nombreDetectado").value("Howard Pyle"));
     }
 
     @Test

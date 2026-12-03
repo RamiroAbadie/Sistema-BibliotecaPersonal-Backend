@@ -3,7 +3,7 @@ OpenAI falso para desarrollo y pruebas end-to-end (no usar en producción).
 
 Imita POST /v1/responses: valida que el request tenga la forma que manda el
 backend (Responses API + imagen + json_schema estricto) y devuelve un borrador
-fijo. MOCK_MODE=ok (default) | error | lento | vacio.
+fijo. MOCK_MODE=ok (default) | error | lento | vacio | sinautor.
 No guarda ni imprime la imagen ni la clave.
 """
 import json
@@ -17,6 +17,7 @@ BORRADOR = {
     "esLibro": True,
     "titulo": "El Aleph",
     "autores": [{"nombre": "Jorge Luis Borges", "sexo": "M", "pais": "Argentina"}],
+    "sinAutor": False,
     "editoriales": [{"nombre": "Emecé", "pais": "Argentina"}],
     "paginas": 146,
     "paginasFuente": "internet",
@@ -74,7 +75,16 @@ class Handler(BaseHTTPRequestHandler):
             # Así se ve en la respuesta real una búsqueda hecha por el modelo
             busquedas = [{"type": "web_search_call", "id": "ws_mock", "status": "completed",
                           "action": {"type": "search", "query": "El Aleph Borges Emecé páginas"}}]
-        salida = BORRADOR if MODE != "vacio" else {**{k: None for k in BORRADOR}, "esLibro": True, "autores": [], "editoriales": [], "generos": [], "observaciones": "La foto está borrosa."}
+        if MODE == "vacio":
+            salida = {**{k: None for k in BORRADOR}, "esLibro": True, "autores": [], "sinAutor": False,
+                      "editoriales": [], "generos": [], "observaciones": "La foto está borrosa."}
+        elif MODE == "sinautor":
+            # Obra sin autor personal (institucional): la IA lo reconoce y no inventa un autor
+            salida = {**BORRADOR, "titulo": "Constitución de la Nación Argentina", "autores": [], "sinAutor": True,
+                      "editoriales": [{"nombre": "Eudeba", "pais": "Argentina"}], "paginas": 120,
+                      "paginasFuente": "foto", "generos": []}
+        else:
+            salida = BORRADOR
         self._send(200, {
             "id": "resp_mock", "object": "response", "status": "completed",
             "output": busquedas + [{"type": "message", "role": "assistant",

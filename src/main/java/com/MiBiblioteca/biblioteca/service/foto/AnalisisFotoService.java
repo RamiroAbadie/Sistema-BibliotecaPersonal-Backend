@@ -92,7 +92,8 @@ public class AnalisisFotoService {
         if (datos.observaciones() != null) advertencias.add(datos.observaciones());
         if (!datos.esLibro()) advertencias.add("Puede que la foto no sea de un libro: revisá los datos con atención.");
         if (datos.titulo() == null) advertencias.add("No se pudo leer el título.");
-        if (datos.autores().isEmpty()) advertencias.add("No se encontraron autores en la foto.");
+        if (datos.sinAutor()) advertencias.add("Se identificó como un libro sin autor (anónimo, institucional u obra colectiva): revisalo.");
+        else if (datos.autores().isEmpty()) advertencias.add("No se encontraron autores en la foto.");
         if (datos.paginas() == null) advertencias.add("No se encontró la cantidad de páginas.");
         else if (datos.paginasFuente() == FuentePaginas.INTERNET)
             advertencias.add("La cantidad de páginas se buscó en internet y puede variar según la edición: revisala.");
@@ -100,7 +101,7 @@ public class AnalisisFotoService {
 
         return new BorradorLibroResponse(datos.titulo(), datos.paginas(),
                 datos.paginasFuente() == null ? null : datos.paginasFuente().name(),
-                cAutores, cEditoriales, cGeneros, advertencias);
+                cAutores, datos.sinAutor(), cEditoriales, cGeneros, advertencias);
     }
 
     /**

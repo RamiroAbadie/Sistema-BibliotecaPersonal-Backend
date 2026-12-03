@@ -56,7 +56,7 @@ class MigracionDesdeBaseExistenteTest {
         // Flyway: línea base en 1 (no re-ejecuta V1 sobre la base existente) + V2
         List<String> versiones = jdbc.queryForList(
                 "select concat(version, ':', type) from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertThat(versiones).startsWith("1:BASELINE").contains("2:SQL", "3:SQL");
+        assertThat(versiones).startsWith("1:BASELINE").contains("2:SQL", "3:SQL", "4:SQL");
 
         // V3: géneros base sin duplicar los que ya existían ("Historia") ni tocar sus IDs
         assertThat(jdbc.queryForObject("select count(*) from genero where descripcion = 'Historia'", Long.class)).isEqualTo(1);
@@ -87,6 +87,16 @@ class MigracionDesdeBaseExistenteTest {
         assertThat(porId.get(1L).get("generos")).hasSize(2);
         assertThat(porId.get(2L).at("/ubicacion/estante").asInt()).isEqualTo(3);
         assertThat(porId.get(4L).get("paginas").isNull()).isTrue();
+
+        // V4: el autor comodín «Sin autor» desaparece y sus libros quedan sin autores
+        assertThat(jdbc.queryForObject("select count(*) from autor where nombre = 'Sin autor'", Long.class)).isZero();
+        assertThat(porId.get(2L).get("autores")).isEmpty();
+        assertThat(porId.get(2L).get("sinAutor").asBoolean()).isTrue();
+        assertThat(porId.get(3L).get("sinAutor").asBoolean()).isTrue();
+        assertThat(porId.get(1L).at("/autores/0/nombre").asText()).isEqualTo("Pablo Giussani");
+        assertThat(porId.get(1L).get("sinAutor").asBoolean()).isFalse();
+        // El país «-» sigue: lo usa la editorial comodín
+        assertThat(porId.get(2L).at("/editoriales/0/nombre").asText()).isEqualTo("Sin editorial");
 
         // Leídos sin duplicados y la tabla residual intacta
         assertThat(jdbc.queryForObject("select count(*) from usuario_libro_leido", Long.class)).isEqualTo(2);

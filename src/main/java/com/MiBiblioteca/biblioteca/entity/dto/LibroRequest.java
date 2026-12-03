@@ -17,6 +17,7 @@ import lombok.Data;
  * Las mismas reglas están replicadas en el frontend (src/domain/bookRules.js).
  */
 @Data
+@AutoresOSinAutor
 public class LibroRequest {
 
     public static final int MAX_PAGINAS = 20000;
@@ -33,9 +34,15 @@ public class LibroRequest {
     @NotNull(message = "Elegí en qué biblioteca y estante va el libro")
     private Long ubicacionId;
 
-    @NotEmpty(message = "Agregá al menos un autor")
+    /**
+     * Vacía (o null) solo si {@link #sinAutor} es true ({@link AutoresOSinAutor}):
+     * así un libro sin autores es siempre una decisión y no un olvido.
+     */
     @Size(max = 20, message = "Hasta 20 autores por libro")
     private List<@Valid @NotNull AutorInput> autores;
+
+    /** Libro sin autor: obra anónima, institucional (constituciones, leyes) o colectiva sin autor acreditado. */
+    private boolean sinAutor;
 
     @NotEmpty(message = "Agregá al menos un género")
     @Size(max = 20, message = "Hasta 20 géneros por libro")

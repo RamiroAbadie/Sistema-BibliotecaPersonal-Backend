@@ -15,6 +15,8 @@ public class LibroResponse {
     private Integer paginas;
     private UbicacionResponse ubicacion;
     private List<AutorResponse> autores;
+    /** true si el libro no tiene autores (anónimo, institucional u obra colectiva). */
+    private boolean sinAutor;
     private List<GeneroResponse> generos;
     private List<EditorialResponse> editoriales;
 }
