@@ -80,10 +80,11 @@ public class OpenAiLibroExtractor {
             - paginas: si está impresa en la foto, ese número y paginasFuente "foto". Si no, buscá la cantidad \
             de páginas de esta edición (misma editorial; si no la encontrás, la edición más común en español) \
             y paginasFuente "internet". Si no hay dato, ambos null.
-            - generos: de 1 a 3 géneros en español que describan el libro (por ejemplo "Novela", "Cuentos", \
-            "Ensayo", "Ciencia ficción", "Policial", "Biografía"), según la foto y lo encontrado en internet. \
-            Usá los nombres de la lista de géneros existentes cuando correspondan. Si el libro se pudo \
-            identificar, devolvé al menos uno.
+            - generos: de 1 a 3 géneros elegidos SOLO de la lista de géneros permitidos, escritos exactamente \
+            igual, según la foto y lo encontrado en internet. Combiná la forma (por ejemplo "Novela", \
+            "Cuentos", "Ensayo") con el género o tema más específico que corresponda (por ejemplo \
+            "Novela negra", "Distopía", "Historia argentina y latinoamericana"); no repitas géneros \
+            casi iguales. Si el libro se pudo identificar, devolvé al menos uno.
             - esLibro: false si la imagen no muestra un libro.
             - observaciones: una frase corta si la foto está borrosa o cortada, o si hay datos dudosos \
             (por ejemplo, ediciones con distinta cantidad de páginas); si no, null.
@@ -151,7 +152,7 @@ public class OpenAiLibroExtractor {
                         ? "Analizá esta foto de un libro, buscá en internet lo que falte y completá los datos."
                         : "Analizá esta foto de un libro y completá los datos. No hay búsqueda web disponible: "
                                 + "completá solo lo que se vea en la foto o conozcas con seguridad.")
-                + (generosExistentes.isEmpty() ? "" : "\nGéneros existentes: " + String.join(", ", generosExistentes) + ".")
+                + (generosExistentes.isEmpty() ? "" : "\nGéneros permitidos: " + String.join(", ", generosExistentes) + ".")
                 + (paisesExistentes.isEmpty() ? "" : "\nPaíses existentes: " + String.join(", ", paisesExistentes) + ".");
 
         Map<String, Object> imagenItem = new LinkedHashMap<>();
@@ -169,7 +170,7 @@ public class OpenAiLibroExtractor {
                 "type", "json_schema",
                 "name", "borrador_libro",
                 "strict", true,
-                "schema", esquema())));
+                "schema", esquema(generosExistentes))));
         if (props.webSearch()) {
             body.put("tools", List.of(Map.of("type", "web_search")));
             body.put("tool_choice", "auto");
@@ -179,7 +180,8 @@ public class OpenAiLibroExtractor {
         return body;
     }
 
-    static Map<String, Object> esquema() {
+    /** {@code generosPermitidos}: el modelo solo puede devolver géneros de esta lista (enum del esquema). */
+    static Map<String, Object> esquema(List<String> generosPermitidos) {
         Map<String, Object> textoONull = Map.of("type", List.of("string", "null"));
 
         Map<String, Object> autor = new LinkedHashMap<>();
@@ -198,7 +200,9 @@ public class OpenAiLibroExtractor {
         propiedades.put("editoriales", Map.of("type", "array", "items", objeto(editorial)));
         propiedades.put("paginas", Map.of("type", List.of("integer", "null")));
         propiedades.put("paginasFuente", Map.of("type", List.of("string", "null"), "enum", Arrays.asList("foto", "internet", null)));
-        propiedades.put("generos", Map.of("type", "array", "items", Map.of("type", "string")));
+        propiedades.put("generos", Map.of("type", "array", "items", generosPermitidos.isEmpty()
+                ? Map.of("type", "string") // sin catálogo de géneros: el servicio descarta lo que venga
+                : Map.of("type", "string", "enum", generosPermitidos)));
         propiedades.put("observaciones", textoONull);
         return objeto(propiedades);
     }

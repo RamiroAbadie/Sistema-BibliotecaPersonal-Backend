@@ -34,7 +34,7 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
         jdbc.update("insert into autor (nombre, id_pais, sexo) values ('Homónimo Duplicado', ?, 'M')", pais);
         jdbc.update("insert into autor (nombre, id_pais, sexo) values ('Homonimo duplicado', ?, 'M')", pais);
         jdbc.update("insert into editorial (nombre, id_pais) values ('Editorial Planetaria', ?)", pais);
-        jdbc.update("insert into genero (descripcion) values ('Realismo mágico')");
+        // "Realismo mágico" ya viene en la lista base (V3)
     }
 
     @Test
@@ -73,7 +73,10 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
         // Parecida pero no exacta
         assertThat(borrador.at("/editoriales/0/exacta").asBoolean()).isFalse();
         assertThat(borrador.at("/editoriales/0/candidatos/0/nombre").asText()).isEqualTo("Editorial Planetaria");
+        // Géneros: solo de la lista fija; "Novela inventada" se descarta
+        assertThat(borrador.get("generosSugeridos")).hasSize(1);
         assertThat(borrador.at("/generosSugeridos/0/exacta").asBoolean()).isTrue();
+        assertThat(borrador.at("/generosSugeridos/0/candidatos/0/nombre").asText()).isEqualTo("Realismo mágico");
 
         // Analizar no crea ni modifica nada
         assertThat(conteos()).isEqualTo(antes);
@@ -96,6 +99,8 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
         assertThat(req.at("/tools/0/type").asText()).isEqualTo("web_search");
         assertThat(req.get("max_tool_calls").asInt()).isPositive();
         assertThat(req.at("/text/format/schema/properties/autores/items/additionalProperties").asBoolean()).isFalse();
+        assertThat(req.at("/text/format/schema/properties/generos/items/enum").toString())
+                .contains("Realismo mágico").contains("Thriller y suspenso"); // lista base (V3)
 
         // Ni la clave ni la foto aparecen en los logs
         assertThat(salida.getAll()).doesNotContain(CLAVE_FALSA).doesNotContain(Base64.getEncoder().encodeToString(JPEG));

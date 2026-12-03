@@ -81,8 +81,11 @@ public class AnalisisFotoService {
                         CatalogoMatcher.RELLENO_EDITORIAL)
                         .conDatos(null, paisDelCatalogo(e.pais(), paises)))
                 .toList();
+        // Géneros: solo los de la lista fija (tabla genero). El esquema ya lo
+        // exige; esto descarta cualquier otro por las dudas, nunca se proponen nuevos.
         List<Coincidencia> cGeneros = datos.generos().stream()
                 .map(n -> CatalogoMatcher.coincidir(n, generos, Genero::getIdGenero, Genero::getDescripcion, Set.of()))
+                .filter(Coincidencia::exacta)
                 .toList();
 
         List<String> advertencias = new ArrayList<>();

@@ -56,7 +56,12 @@ class MigracionDesdeBaseExistenteTest {
         // Flyway: línea base en 1 (no re-ejecuta V1 sobre la base existente) + V2
         List<String> versiones = jdbc.queryForList(
                 "select concat(version, ':', type) from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertThat(versiones).startsWith("1:BASELINE").contains("2:SQL");
+        assertThat(versiones).startsWith("1:BASELINE").contains("2:SQL", "3:SQL");
+
+        // V3: géneros base sin duplicar los que ya existían ("Historia") ni tocar sus IDs
+        assertThat(jdbc.queryForObject("select count(*) from genero where descripcion = 'Historia'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select id_genero from genero where descripcion = 'Historia'", Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from genero where descripcion = 'Thriller y suspenso'", Long.class)).isEqualTo(1);
 
         assertThat(jdbc.queryForList("select nombre from biblioteca order by orden, id_biblioteca", String.class))
                 .containsExactly("Ramiro #1", "Ramiro #2", "Oficina", "Oficina · escalera", "Mesa de luz");

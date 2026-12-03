@@ -20,7 +20,7 @@ BORRADOR = {
     "editoriales": [{"nombre": "Emecé", "pais": "Argentina"}],
     "paginas": 146,
     "paginasFuente": "internet",
-    "generos": ["Cuentos", "Literatura fantástica"],
+    "generos": ["Cuentos", "Fantasía"],
     "observaciones": None,
 }
 
