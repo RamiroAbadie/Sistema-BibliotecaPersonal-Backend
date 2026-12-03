@@ -40,8 +40,12 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
     @Test
     void devuelveBorradorRelacionadoConElCatalogoSinEscribirEnLaBase(CapturedOutput salida) throws Exception {
         OPENAI.responderSalida("""
-                {"esLibro":true,"titulo":"Cien años de soledad","autores":["GABRIEL GARCIA MARQUEZ","Homonimo Duplicado","Autor Desconocido"],
-                 "editoriales":["Planetaria"],"paginas":471,"generosSugeridos":["Realismo magico","Novela inventada"],"observaciones":null}
+                {"esLibro":true,"titulo":"Cien años de soledad",
+                 "autores":[{"nombre":"GABRIEL GARCIA MARQUEZ","sexo":"M","pais":"Colombia"},
+                            {"nombre":"Homonimo Duplicado","sexo":null,"pais":null},
+                            {"nombre":"Autora Desconocida","sexo":"F","pais":"colombia test"}],
+                 "editoriales":[{"nombre":"Planetaria","pais":"País Inventado"}],"paginas":471,"paginasFuente":"internet",
+                 "generos":["Realismo magico","Novela inventada"],"observaciones":null}
                 """);
         Map<String, Long> antes = conteos();
 
@@ -51,6 +55,8 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
 
         assertThat(borrador.get("titulo").asText()).isEqualTo("Cien años de soledad");
         assertThat(borrador.get("paginas").asInt()).isEqualTo(471);
+        assertThat(borrador.get("paginasFuente").asText()).isEqualTo("INTERNET");
+        assertThat(borrador.get("advertencias").toString()).contains("se buscó en internet");
         // Coincidencia exacta (ignora mayúsculas y acentos) → preseleccionable
         assertThat(borrador.at("/autores/0/exacta").asBoolean()).isTrue();
         assertThat(borrador.at("/autores/0/candidatos/0/nombre").asText()).isEqualTo("Gabriel García Márquez");
@@ -59,6 +65,11 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
         assertThat(borrador.at("/autores/1/candidatos")).hasSizeGreaterThanOrEqualTo(2);
         // Desconocido → sin candidatos (será autor nuevo)
         assertThat(borrador.at("/autores/2/candidatos")).isEmpty();
+        // Datos buscados para precargar el alta: el país usa el nombre del catálogo si coincide
+        assertThat(borrador.at("/autores/2/sexo").asText()).isEqualTo("F");
+        assertThat(borrador.at("/autores/2/pais").asText()).isEqualTo("Colombia Test");
+        assertThat(borrador.at("/autores/1/sexo").isMissingNode() || borrador.at("/autores/1/sexo").isNull()).isTrue();
+        assertThat(borrador.at("/editoriales/0/pais").asText()).isEqualTo("País Inventado");
         // Parecida pero no exacta
         assertThat(borrador.at("/editoriales/0/exacta").asBoolean()).isFalse();
         assertThat(borrador.at("/editoriales/0/candidatos/0/nombre").asText()).isEqualTo("Editorial Planetaria");
@@ -80,7 +91,11 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
         JsonNode imagen = req.at("/input/0/content/1");
         assertThat(imagen.get("type").asText()).isEqualTo("input_image");
         assertThat(imagen.get("image_url").asText()).isEqualTo("data:image/jpeg;base64," + Base64.getEncoder().encodeToString(JPEG));
-        assertThat(req.at("/input/0/content/0/text").asText()).contains("Realismo mágico");
+        assertThat(req.at("/input/0/content/0/text").asText()).contains("Realismo mágico").contains("Colombia Test");
+        // Búsqueda web habilitada y acotada
+        assertThat(req.at("/tools/0/type").asText()).isEqualTo("web_search");
+        assertThat(req.get("max_tool_calls").asInt()).isPositive();
+        assertThat(req.at("/text/format/schema/properties/autores/items/additionalProperties").asBoolean()).isFalse();
 
         // Ni la clave ni la foto aparecen en los logs
         assertThat(salida.getAll()).doesNotContain(CLAVE_FALSA).doesNotContain(Base64.getEncoder().encodeToString(JPEG));
@@ -89,12 +104,13 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
     @Test
     void datosIlegiblesQuedanVaciosConAdvertencias() throws Exception {
         OPENAI.responderSalida("""
-                {"esLibro":true,"titulo":null,"autores":[],"editoriales":[],"paginas":null,"generosSugeridos":[],"observaciones":"La foto está borrosa."}
+                {"esLibro":true,"titulo":null,"autores":[],"editoriales":[],"paginas":null,"paginasFuente":null,"generos":[],"observaciones":"La foto está borrosa."}
                 """);
         mvc.perform(multipart("/api/libros/analisis-foto").file(foto(JPEG, "image/jpeg")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.titulo").doesNotExist())
                 .andExpect(jsonPath("$.paginas").doesNotExist())
+                .andExpect(jsonPath("$.paginasFuente").doesNotExist())
                 .andExpect(jsonPath("$.autores").isEmpty())
                 .andExpect(jsonPath("$.advertencias[0]").value("La foto está borrosa."));
     }
@@ -154,7 +170,7 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("IA_SIN_RESULTADO"));
 
-        OPENAI.responderSalida("{\"esLibro\":false,\"titulo\":null,\"autores\":[],\"editoriales\":[],\"paginas\":null,\"generosSugeridos\":[],\"observaciones\":null}");
+        OPENAI.responderSalida("{\"esLibro\":false,\"titulo\":null,\"autores\":[],\"editoriales\":[],\"paginas\":null,\"paginasFuente\":null,\"generos\":[],\"observaciones\":null}");
         mvc.perform(multipart("/api/libros/analisis-foto").file(foto(JPEG, "image/jpeg")))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("FOTO_SIN_LIBRO"));

@@ -16,6 +16,7 @@ import com.MiBiblioteca.biblioteca.exceptions.AnalisisFotoException;
 import com.MiBiblioteca.biblioteca.repository.AutorRepository;
 import com.MiBiblioteca.biblioteca.repository.EditorialRepository;
 import com.MiBiblioteca.biblioteca.repository.GeneroRepository;
+import com.MiBiblioteca.biblioteca.repository.PaisRepository;
 
 class AnalisisFotoServiceTest {
 
@@ -23,9 +24,10 @@ class AnalisisFotoServiceTest {
     void sinClaveDevuelveErrorRecuperableSinLlamarAOpenAi() {
         OpenAiLibroExtractor extractor = mock(OpenAiLibroExtractor.class);
         AnalisisFotoService service = new AnalisisFotoService(
-                new OpenAiProperties("", "modelo", "http://x", "high", Duration.ofSeconds(5)),
+                new OpenAiProperties("", "modelo", "http://x", "high", Duration.ofSeconds(5), true, 6),
                 new FotoProperties(DataSize.ofMegabytes(8)), extractor,
-                mock(AutorRepository.class), mock(EditorialRepository.class), mock(GeneroRepository.class));
+                mock(AutorRepository.class), mock(EditorialRepository.class), mock(GeneroRepository.class),
+                mock(PaisRepository.class));
 
         assertThatThrownBy(() -> service.analizar(new MockMultipartFile("foto", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF})))
                 .isInstanceOf(AnalisisFotoException.class)
@@ -35,7 +37,7 @@ class AnalisisFotoServiceTest {
 
     @Test
     void toStringNoExponeLaClave() {
-        String texto = new OpenAiProperties("sk-secreta", "m", "u", "high", Duration.ofSeconds(1)).toString();
+        String texto = new OpenAiProperties("sk-secreta", "m", "u", "high", Duration.ofSeconds(1), true, 6).toString();
         org.assertj.core.api.Assertions.assertThat(texto).doesNotContain("sk-secreta");
     }
 }

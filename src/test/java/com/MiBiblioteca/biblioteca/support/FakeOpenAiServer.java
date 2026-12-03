@@ -64,7 +64,7 @@ public final class FakeOpenAiServer {
         this.demoraMs = ms;
     }
 
-    /** Respuesta exitosa de Responses API cuyo output_text es {@code jsonSalida}. */
+    /** Respuesta exitosa de Responses API (con una búsqueda web previa) cuyo output_text es {@code jsonSalida}. */
     public void responderSalida(String jsonSalida) {
         String texto;
         try {
@@ -74,7 +74,9 @@ public final class FakeOpenAiServer {
         }
         responder(200, """
                 {"id":"resp_test","object":"response","status":"completed",
-                 "output":[{"type":"message","role":"assistant","content":[
+                 "output":[{"type":"web_search_call","id":"ws_test","status":"completed",
+                             "action":{"type":"search","query":"libro"}},
+                           {"type":"message","role":"assistant","content":[
                    {"type":"output_text","text":%s,"annotations":[]}]}]}
                 """.formatted(texto));
     }

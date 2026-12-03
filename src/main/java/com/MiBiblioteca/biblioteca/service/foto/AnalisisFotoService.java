@@ -14,13 +14,16 @@ import com.MiBiblioteca.biblioteca.config.OpenAiProperties;
 import com.MiBiblioteca.biblioteca.entity.Autor;
 import com.MiBiblioteca.biblioteca.entity.Editorial;
 import com.MiBiblioteca.biblioteca.entity.Genero;
+import com.MiBiblioteca.biblioteca.entity.Pais;
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse.Coincidencia;
 import com.MiBiblioteca.biblioteca.exceptions.AnalisisFotoException;
 import com.MiBiblioteca.biblioteca.repository.AutorRepository;
 import com.MiBiblioteca.biblioteca.repository.EditorialRepository;
 import com.MiBiblioteca.biblioteca.repository.GeneroRepository;
+import com.MiBiblioteca.biblioteca.repository.PaisRepository;
 import com.MiBiblioteca.biblioteca.service.foto.OpenAiLibroExtractor.DatosFoto;
+import com.MiBiblioteca.biblioteca.service.foto.OpenAiLibroExtractor.FuentePaginas;
 
 import lombok.RequiredArgsConstructor;
 
@@ -40,6 +43,7 @@ public class AnalisisFotoService {
     private final AutorRepository autorRepository;
     private final EditorialRepository editorialRepository;
     private final GeneroRepository generoRepository;
+    private final PaisRepository paisRepository;
 
     public boolean disponible() {
         return openAi.configurado();
@@ -55,7 +59,10 @@ public class AnalisisFotoService {
         String mime = FotoValidator.validar(bytes, fotoProps.maxSize().toBytes());
 
         List<Genero> generos = generoRepository.findAll();
-        DatosFoto datos = extractor.extraer(bytes, mime, generos.stream().map(Genero::getDescripcion).sorted().toList());
+        List<Pais> paises = paisRepository.findAll();
+        DatosFoto datos = extractor.extraer(bytes, mime,
+                generos.stream().map(Genero::getDescripcion).sorted().toList(),
+                paises.stream().map(Pais::getNombre).sorted().toList());
 
         if (!datos.esLibro() && datos.titulo() == null && datos.autores().isEmpty()) {
             throw new AnalisisFotoException(HttpStatus.UNPROCESSABLE_ENTITY, "FOTO_SIN_LIBRO",
@@ -66,13 +73,15 @@ public class AnalisisFotoService {
         List<Editorial> editoriales = editorialRepository.findAll();
 
         List<Coincidencia> cAutores = datos.autores().stream()
-                .map(n -> CatalogoMatcher.coincidir(n, autores, Autor::getIdAutor, Autor::getNombre, Set.of()))
+                .map(a -> CatalogoMatcher.coincidir(a.nombre(), autores, Autor::getIdAutor, Autor::getNombre, Set.of())
+                        .conDatos(a.sexo(), paisDelCatalogo(a.pais(), paises)))
                 .toList();
         List<Coincidencia> cEditoriales = datos.editoriales().stream()
-                .map(n -> CatalogoMatcher.coincidir(n, editoriales, Editorial::getIdEditorial, Editorial::getNombre,
-                        CatalogoMatcher.RELLENO_EDITORIAL))
+                .map(e -> CatalogoMatcher.coincidir(e.nombre(), editoriales, Editorial::getIdEditorial, Editorial::getNombre,
+                        CatalogoMatcher.RELLENO_EDITORIAL)
+                        .conDatos(null, paisDelCatalogo(e.pais(), paises)))
                 .toList();
-        List<Coincidencia> cGeneros = datos.generosSugeridos().stream()
+        List<Coincidencia> cGeneros = datos.generos().stream()
                 .map(n -> CatalogoMatcher.coincidir(n, generos, Genero::getIdGenero, Genero::getDescripcion, Set.of()))
                 .toList();
 
@@ -81,9 +90,25 @@ public class AnalisisFotoService {
         if (!datos.esLibro()) advertencias.add("Puede que la foto no sea de un libro: revisá los datos con atención.");
         if (datos.titulo() == null) advertencias.add("No se pudo leer el título.");
         if (datos.autores().isEmpty()) advertencias.add("No se encontraron autores en la foto.");
-        if (datos.paginas() == null) advertencias.add("La cantidad de páginas no figura en la foto.");
+        if (datos.paginas() == null) advertencias.add("No se encontró la cantidad de páginas.");
+        else if (datos.paginasFuente() == FuentePaginas.INTERNET)
+            advertencias.add("La cantidad de páginas se buscó en internet y puede variar según la edición: revisala.");
+        if (cGeneros.isEmpty()) advertencias.add("No se encontraron géneros para este libro.");
 
-        return new BorradorLibroResponse(datos.titulo(), datos.paginas(), cAutores, cEditoriales, cGeneros, advertencias);
+        return new BorradorLibroResponse(datos.titulo(), datos.paginas(),
+                datos.paginasFuente() == null ? null : datos.paginasFuente().name(),
+                cAutores, cEditoriales, cGeneros, advertencias);
+    }
+
+    /**
+     * Si el país coincide exactamente con uno del catálogo (sin mayúsculas ni
+     * acentos, o "España" / "Espana"), devuelve el nombre del catálogo para que
+     * el formulario lo reconozca; si no, el nombre tal cual (será un país nuevo).
+     */
+    private static String paisDelCatalogo(String nombre, List<Pais> paises) {
+        if (nombre == null) return null;
+        Coincidencia c = CatalogoMatcher.coincidir(nombre, paises, Pais::getIdPais, Pais::getNombre, Set.of());
+        return c.exacta() ? c.candidatos().get(0).nombre() : nombre;
     }
 
     private static byte[] leer(MultipartFile foto) {

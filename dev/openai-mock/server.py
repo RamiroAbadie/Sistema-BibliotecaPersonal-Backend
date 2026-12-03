@@ -16,10 +16,11 @@ MODE = os.environ.get("MOCK_MODE", "ok")
 BORRADOR = {
     "esLibro": True,
     "titulo": "El Aleph",
-    "autores": ["Jorge Luis Borges"],
-    "editoriales": ["Emecé"],
+    "autores": [{"nombre": "Jorge Luis Borges", "sexo": "M", "pais": "Argentina"}],
+    "editoriales": [{"nombre": "Emecé", "pais": "Argentina"}],
     "paginas": 146,
-    "generosSugeridos": ["Cuentos cortos", "Literatura fantástica"],
+    "paginasFuente": "internet",
+    "generos": ["Cuentos", "Literatura fantástica"],
     "observaciones": None,
 }
 
@@ -68,10 +69,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": {"code": "server_error"}})
         if MODE == "lento":
             time.sleep(100)
-        salida = BORRADOR if MODE != "vacio" else {**{k: None for k in BORRADOR}, "esLibro": True, "autores": [], "editoriales": [], "generosSugeridos": [], "observaciones": "La foto está borrosa."}
+        busquedas = []
+        if any(t.get("type") == "web_search" for t in req.get("tools", [])) and MODE != "vacio":
+            # Así se ve en la respuesta real una búsqueda hecha por el modelo
+            busquedas = [{"type": "web_search_call", "id": "ws_mock", "status": "completed",
+                          "action": {"type": "search", "query": "El Aleph Borges Emecé páginas"}}]
+        salida = BORRADOR if MODE != "vacio" else {**{k: None for k in BORRADOR}, "esLibro": True, "autores": [], "editoriales": [], "generos": [], "observaciones": "La foto está borrosa."}
         self._send(200, {
             "id": "resp_mock", "object": "response", "status": "completed",
-            "output": [{"type": "message", "role": "assistant",
+            "output": busquedas + [{"type": "message", "role": "assistant",
                         "content": [{"type": "output_text", "text": json.dumps(salida, ensure_ascii=False)}]}],
         })
 

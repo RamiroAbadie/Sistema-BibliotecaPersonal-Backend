@@ -57,6 +57,8 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 | `DB_HOST_PORT` | MySQL accesible **solo desde esta PC** (Workbench) | `3307` |
 | `OPENAI_API_KEY` | Clave para «Cargar desde foto» (opcional) | vacía → la foto se desactiva |
 | `OPENAI_MODEL` | Modelo con imágenes + Structured Outputs | `gpt-6.1-terra` en el ejemplo |
+| `OPENAI_WEB_SEARCH` | Buscar en internet lo que la foto no muestra | `true` |
+| `OPENAI_MAX_BUSQUEDAS` | Tope de búsquedas web por foto | `6` |
 | `FOTO_MAX_SIZE` | Tamaño máximo de la foto | `8MB` |
 | `FRONTEND_DIR` | Carpeta del frontend | `../Sistema-BibliotecaPersonal-Frontend/mi-biblioteca` |
 
@@ -70,7 +72,8 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 
 Cómo funciona y qué garantiza:
 - El navegador achica la foto y la manda a `POST /api/libros/analisis-foto`. El backend valida tamaño y formato **por contenido** (JPG, PNG o WEBP; HEIC tiene un mensaje propio) y llama a la **API de Responses** con un JSON Schema estricto (Structured Outputs).
-- La respuesta es un **borrador**: no se escribe nada en la base. Los datos ilegibles quedan vacíos. Los nombres se cruzan con el catálogo, así que una coincidencia única se preselecciona y los homónimos o nombres parecidos los resuelve la persona. La **ubicación nunca se infiere**.
+- Con `OPENAI_WEB_SEARCH=true` (default) el modelo **busca el libro en internet** para completar lo que la foto no muestra: cantidad de páginas (se avisa que puede variar según la edición), géneros, sexo y país de cada autor y país de cada editorial. Lo impreso en la foto tiene prioridad. Cada búsqueda tiene un costo aparte en OpenAI.
+- La respuesta es un **borrador**: no se escribe nada en la base. Lo que no se encuentra queda vacío. Los nombres se cruzan con el catálogo, así que una coincidencia única se preselecciona y los homónimos o nombres parecidos los resuelve la persona. La **ubicación nunca se infiere**.
 - El libro se guarda recién con «Guardar», en una sola transacción junto con los autores, editoriales, géneros o países nuevos. Si algo falla no queda nada a medias. El alta lleva un `clientRequestId`, así que un doble toque o un reintento no duplican el libro.
 - La clave queda solo en el backend: no se envía al navegador, no se loguea (tampoco el mensaje de error de OpenAI, que puede incluir parte de la clave) y `.env` está en `.gitignore`. Las fotos no se guardan ni se loguean. Se manda `store: false` a OpenAI.
 - Sin clave o sin internet, la app sigue funcionando y la carga manual está siempre disponible.

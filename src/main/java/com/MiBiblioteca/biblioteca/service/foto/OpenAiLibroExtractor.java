@@ -9,6 +9,7 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,13 +27,16 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 import com.MiBiblioteca.biblioteca.config.OpenAiProperties;
+import com.MiBiblioteca.biblioteca.enums.Sexo;
 import com.MiBiblioteca.biblioteca.exceptions.AnalisisFotoException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * Llama a la API de Responses de OpenAI con la foto y un JSON Schema estricto
- * (Structured Outputs) y devuelve los datos leídos.
+ * (Structured Outputs) y devuelve los datos leídos. Con {@code openai.web-search}
+ * el modelo además busca en internet lo que la foto no muestra (páginas,
+ * géneros, sexo y país de autores, país de editoriales).
  *
  * Privacidad: no se loguea la foto, el cuerpo del request ni el mensaje de
  * error de OpenAI (puede incluir parte de la clave); solo status y código.
@@ -47,20 +51,42 @@ public class OpenAiLibroExtractor {
             Sos un asistente que ayuda a catalogar los libros físicos de una biblioteca familiar \
             a partir de una foto (tapa, contratapa, lomo o página de créditos).
 
-            Reglas:
-            - Extraé SOLO datos que se lean en la imagen. No inventes ni completes con conocimiento externo.
-            - Si un dato no aparece o no se lee con seguridad, devolvé null (o una lista vacía).
+            Cómo trabajar:
+            1. Leé en la foto el título, los autores, la editorial y, si está impresa, la cantidad de páginas \
+            (también el ISBN si se ve: sirve para buscar).
+            2. Si la herramienta de búsqueda web está disponible, SIEMPRE buscá el libro en internet \
+            (por ISBN, o por título + autor + editorial) para completar lo que la foto no muestra: \
+            cantidad de páginas, géneros, sexo y país de cada autor, y país de cada editorial. \
+            Si una búsqueda no alcanza, probá con otra (por ejemplo, solo el autor o solo la editorial).
+            3. Lo impreso en la foto manda: no reemplaces el título, los autores ni la editorial leídos \
+            por otros encontrados en internet. Usá internet solo para completar o para corregir una palabra \
+            cortada o ilegible.
+            4. No inventes: si después de buscar un dato no aparece con seguridad, devolvé null (o lista vacía).
+
+            Campos:
             - Escribí títulos y nombres con mayúsculas y minúsculas normales (no todo en mayúsculas), \
             respetando acentos y la ortografía impresa.
             - titulo: el título principal; si hay subtítulo visible, agregalo después de ", ".
             - autores: personas autoras tal como figuran (no traductores, ilustradores ni prologuistas \
-            salvo que sean coautores).
-            - editoriales: el sello editorial impreso (sin "Editorial" delante salvo que forme parte del nombre).
-            - paginas: solo si se ve impresa la cantidad de páginas o el número de la última página; si no, null.
-            - generosSugeridos: hasta 3 géneros en español que describan el libro según lo que se ve. \
-            Preferí nombres de la lista de géneros existentes cuando correspondan. Lista vacía si no podés inferirlo.
+            salvo que sean coautores). Para cada una:
+              - sexo: "M" (masculino) o "F" (femenino), según lo que digan las fuentes (biografías, \
+            pronombres con que se la nombra). Si no lo encontrás y el nombre no lo deja claro, null.
+              - pais: país de nacimiento o nacionalidad, como nombre del país en español \
+            ("Argentina", "Estados Unidos"), nunca el gentilicio ("argentino").
+            - editoriales: el sello editorial impreso (sin "Editorial" delante salvo que forme parte del nombre). \
+            pais: país de la sede del sello que publicó esta edición; si la foto muestra la ciudad o \
+            "Impreso en ...", usalo como pista.
+            - Países: si el país está en la lista de países existentes, usá exactamente ese nombre.
+            - paginas: si está impresa en la foto, ese número y paginasFuente "foto". Si no, buscá la cantidad \
+            de páginas de esta edición (misma editorial; si no la encontrás, la edición más común en español) \
+            y paginasFuente "internet". Si no hay dato, ambos null.
+            - generos: de 1 a 3 géneros en español que describan el libro (por ejemplo "Novela", "Cuentos", \
+            "Ensayo", "Ciencia ficción", "Policial", "Biografía"), según la foto y lo encontrado en internet. \
+            Usá los nombres de la lista de géneros existentes cuando correspondan. Si el libro se pudo \
+            identificar, devolvé al menos uno.
             - esLibro: false si la imagen no muestra un libro.
-            - observaciones: una frase corta si la foto está borrosa, cortada o hay datos dudosos; si no, null.
+            - observaciones: una frase corta si la foto está borrosa o cortada, o si hay datos dudosos \
+            (por ejemplo, ediciones con distinta cantidad de páginas); si no, null.
             """;
 
     private final OpenAiProperties props;
@@ -80,12 +106,19 @@ public class OpenAiLibroExtractor {
                 .build();
     }
 
-    /** Datos leídos de la foto, ya saneados. */
-    public record DatosFoto(boolean esLibro, String titulo, List<String> autores, List<String> editoriales,
-                            Integer paginas, List<String> generosSugeridos, String observaciones) { }
+    /** Datos leídos de la foto (y completados con internet), ya saneados. */
+    public record DatosFoto(boolean esLibro, String titulo, List<AutorFoto> autores, List<EditorialFoto> editoriales,
+                            Integer paginas, FuentePaginas paginasFuente, List<String> generos, String observaciones) { }
 
-    public DatosFoto extraer(byte[] imagen, String mime, List<String> generosExistentes) {
-        Map<String, Object> body = construirRequest(imagen, mime, generosExistentes);
+    /** {@code sexo} y {@code pais} pueden venir en null si no se encontraron. */
+    public record AutorFoto(String nombre, Sexo sexo, String pais) { }
+
+    public record EditorialFoto(String nombre, String pais) { }
+
+    public enum FuentePaginas { FOTO, INTERNET }
+
+    public DatosFoto extraer(byte[] imagen, String mime, List<String> generosExistentes, List<String> paisesExistentes) {
+        Map<String, Object> body = construirRequest(imagen, mime, generosExistentes, paisesExistentes);
         long inicio = System.nanoTime();
         Respuesta respuesta;
         try {
@@ -104,16 +137,22 @@ public class OpenAiLibroExtractor {
         if (!respuesta.status().is2xxSuccessful()) {
             throw traducirErrorHttp(respuesta.status(), json);
         }
-        log.info("Análisis de foto con OpenAI completado en {} ms (modelo {})", ms, props.model());
+        log.info("Análisis de foto con OpenAI completado en {} ms (modelo {}, {} búsquedas web)",
+                ms, props.model(), contarBusquedas(json));
         return parsearSalida(json);
     }
 
     // ── Request ──────────────────────────────────────────────────────────────
 
-    Map<String, Object> construirRequest(byte[] imagen, String mime, List<String> generosExistentes) {
+    Map<String, Object> construirRequest(byte[] imagen, String mime, List<String> generosExistentes,
+                                         List<String> paisesExistentes) {
         String dataUrl = "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(imagen);
-        String pedido = "Analizá esta foto de un libro y completá los datos."
-                + (generosExistentes.isEmpty() ? "" : "\nGéneros existentes: " + String.join(", ", generosExistentes) + ".");
+        String pedido = (props.webSearch()
+                        ? "Analizá esta foto de un libro, buscá en internet lo que falte y completá los datos."
+                        : "Analizá esta foto de un libro y completá los datos. No hay búsqueda web disponible: "
+                                + "completá solo lo que se vea en la foto o conozcas con seguridad.")
+                + (generosExistentes.isEmpty() ? "" : "\nGéneros existentes: " + String.join(", ", generosExistentes) + ".")
+                + (paisesExistentes.isEmpty() ? "" : "\nPaíses existentes: " + String.join(", ", paisesExistentes) + ".");
 
         Map<String, Object> imagenItem = new LinkedHashMap<>();
         imagenItem.put("type", "input_image");
@@ -131,21 +170,41 @@ public class OpenAiLibroExtractor {
                 "name", "borrador_libro",
                 "strict", true,
                 "schema", esquema())));
+        if (props.webSearch()) {
+            body.put("tools", List.of(Map.of("type", "web_search")));
+            body.put("tool_choice", "auto");
+            body.put("max_tool_calls", props.maxBusquedas());
+        }
         body.put("store", false);
         return body;
     }
 
     static Map<String, Object> esquema() {
-        Map<String, Object> listaTexto = Map.of("type", "array", "items", Map.of("type", "string"));
+        Map<String, Object> textoONull = Map.of("type", List.of("string", "null"));
+
+        Map<String, Object> autor = new LinkedHashMap<>();
+        autor.put("nombre", Map.of("type", "string"));
+        autor.put("sexo", Map.of("type", List.of("string", "null"), "enum", Arrays.asList("M", "F", null)));
+        autor.put("pais", textoONull);
+
+        Map<String, Object> editorial = new LinkedHashMap<>();
+        editorial.put("nombre", Map.of("type", "string"));
+        editorial.put("pais", textoONull);
+
         Map<String, Object> propiedades = new LinkedHashMap<>();
         propiedades.put("esLibro", Map.of("type", "boolean"));
-        propiedades.put("titulo", Map.of("type", List.of("string", "null")));
-        propiedades.put("autores", listaTexto);
-        propiedades.put("editoriales", listaTexto);
+        propiedades.put("titulo", textoONull);
+        propiedades.put("autores", Map.of("type", "array", "items", objeto(autor)));
+        propiedades.put("editoriales", Map.of("type", "array", "items", objeto(editorial)));
         propiedades.put("paginas", Map.of("type", List.of("integer", "null")));
-        propiedades.put("generosSugeridos", listaTexto);
-        propiedades.put("observaciones", Map.of("type", List.of("string", "null")));
+        propiedades.put("paginasFuente", Map.of("type", List.of("string", "null"), "enum", Arrays.asList("foto", "internet", null)));
+        propiedades.put("generos", Map.of("type", "array", "items", Map.of("type", "string")));
+        propiedades.put("observaciones", textoONull);
+        return objeto(propiedades);
+    }
 
+    /** Objeto estricto: todas las propiedades requeridas y ninguna extra (exigido por Structured Outputs). */
+    private static Map<String, Object> objeto(Map<String, Object> propiedades) {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("properties", propiedades);
@@ -187,15 +246,50 @@ public class OpenAiLibroExtractor {
         Integer paginas = datos.path("paginas").canConvertToInt() && datos.path("paginas").isNumber()
                 ? datos.path("paginas").asInt() : null;
         if (paginas != null && (paginas < 1 || paginas > 20000)) paginas = null;
+        FuentePaginas fuente = paginas == null ? null
+                : "internet".equals(datos.path("paginasFuente").asText()) ? FuentePaginas.INTERNET : FuentePaginas.FOTO;
+
+        List<AutorFoto> autores = new ArrayList<>();
+        for (JsonNode a : datos.path("autores")) {
+            String nombre = limpiar(a.path("nombre"), 255);
+            if (nombre == null || autores.stream().anyMatch(x -> x.nombre().equalsIgnoreCase(nombre))) continue;
+            autores.add(new AutorFoto(nombre, sexo(a.path("sexo")), limpiar(a.path("pais"), 255)));
+            if (autores.size() == 10) break;
+        }
+        List<EditorialFoto> editoriales = new ArrayList<>();
+        for (JsonNode e : datos.path("editoriales")) {
+            String nombre = limpiar(e.path("nombre"), 255);
+            if (nombre == null || editoriales.stream().anyMatch(x -> x.nombre().equalsIgnoreCase(nombre))) continue;
+            editoriales.add(new EditorialFoto(nombre, limpiar(e.path("pais"), 255)));
+            if (editoriales.size() == 5) break;
+        }
 
         return new DatosFoto(
                 datos.path("esLibro").asBoolean(true),
                 limpiar(datos.path("titulo"), 255),
-                lista(datos.path("autores"), 10),
-                lista(datos.path("editoriales"), 5),
+                autores,
+                editoriales,
                 paginas,
-                lista(datos.path("generosSugeridos"), 3),
+                fuente,
+                lista(datos.path("generos"), 3),
                 limpiar(datos.path("observaciones"), 300));
+    }
+
+    private static Sexo sexo(JsonNode nodo) {
+        String v = nodo.isTextual() ? nodo.asText().strip().toUpperCase() : "";
+        return switch (v) {
+            case "M" -> Sexo.M;
+            case "F" -> Sexo.F;
+            default -> null;
+        };
+    }
+
+    private static int contarBusquedas(JsonNode json) {
+        int n = 0;
+        for (JsonNode item : json.path("output")) {
+            if ("web_search_call".equals(item.path("type").asText())) n++;
+        }
+        return n;
     }
 
     private static String limpiar(JsonNode nodo, int max) {

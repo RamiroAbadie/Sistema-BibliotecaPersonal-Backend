@@ -15,7 +15,11 @@ public record OpenAiProperties(
         String model,
         @DefaultValue("https://api.openai.com/v1") String baseUrl,
         @DefaultValue("high") String imageDetail,
-        @DefaultValue("90s") Duration timeout) {
+        @DefaultValue("120s") Duration timeout,
+        /** Permite que el modelo busque en internet lo que la foto no muestra (páginas, géneros, países...). */
+        @DefaultValue("true") boolean webSearch,
+        /** Tope de búsquedas por foto (cada una suma costo y unos segundos). */
+        @DefaultValue("6") int maxBusquedas) {
 
     public boolean configurado() {
         return apiKey != null && !apiKey.isBlank() && model != null && !model.isBlank();
@@ -26,6 +30,6 @@ public record OpenAiProperties(
     public String toString() {
         return "OpenAiProperties[apiKey=" + (apiKey == null || apiKey.isBlank() ? "(vacía)" : "****")
                 + ", model=" + model + ", baseUrl=" + baseUrl + ", imageDetail=" + imageDetail
-                + ", timeout=" + timeout + "]";
+                + ", timeout=" + timeout + ", webSearch=" + webSearch + ", maxBusquedas=" + maxBusquedas + "]";
     }
 }

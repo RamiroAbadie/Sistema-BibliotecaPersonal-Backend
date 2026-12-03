@@ -45,6 +45,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_WEB_SEARCH: ${OPENAI_WEB_SEARCH:-true}
+      OPENAI_MAX_BUSQUEDAS: ${OPENAI_MAX_BUSQUEDAS:-6}
       FOTO_MAX_SIZE: ${FOTO_MAX_SIZE:-8MB}
     depends_on:
       db:
