@@ -54,7 +54,11 @@ mkdir -p "$B" "$F"
 
 if [[ -f "$B/.env" ]] && (cd "$B" && docker compose ps --status running --services 2>/dev/null | grep -qx db); then
   echo "→ Respaldando la base antes de actualizar…"
-  (cd "$B" && scripts/backup.sh)
+  # Comprimido y con rotación: quedan los 5 últimos de antes de cada despliegue
+  (cd "$B" && mkdir -p backups/despliegues \
+    && f="backups/despliegues/biblioteca-$(date +%Y%m%d-%H%M%S).sql" \
+    && scripts/backup.sh "$f" && gzip -9 "$f" && chmod 600 "$f.gz" \
+    && { ls -1t backups/despliegues/biblioteca-*.sql.gz | tail -n +6 | xargs -r rm -f --; })
 fi
 
 rsync -a --delete --exclude=/.env --exclude=/backups/ ~/"$DIR"/.nuevo/back/ "$B/"
@@ -62,6 +66,14 @@ rsync -a --delete ~/"$DIR"/.nuevo/front/ "$F/"
 rm -rf ~/"$DIR"/.nuevo
 if [[ "$SUBIR_ENV" == true ]]; then mv ~/"$DIR"/.env.nuevo "$B/.env"; fi
 [[ -f "$B/.env" ]] || { echo "Falta $B/.env en el servidor: corré scripts/deploy.sh --env" >&2; exit 1; }
+
+# Backup diario (ver scripts/backup-diario.sh): al prender la PC y cada hora, uno por día.
+# Reemplaza solo las líneas de este script; el resto del crontab queda igual.
+actual="$(crontab -l 2>/dev/null || true)"
+otras="$(printf '%s\n' "$actual" | grep -vF 'scripts/backup-diario.sh' || true)"
+printf '%s\n%s\n%s\n' "$otras" \
+  "@reboot sleep 180 && $B/scripts/backup-diario.sh" \
+  "17 * * * * $B/scripts/backup-diario.sh" | sed '/^$/d' | crontab -
 
 echo "→ Reconstruyendo y levantando (espera a que todo esté sano)…"
 cd "$B"

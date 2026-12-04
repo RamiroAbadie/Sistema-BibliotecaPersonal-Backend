@@ -66,6 +66,13 @@ class MigracionDesdeBaseExistenteTest {
         assertThat(jdbc.queryForObject("select id_genero from genero where descripcion = 'Historia'", Long.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from genero where descripcion = 'Thriller y suspenso'", Long.class)).isEqualTo(1);
 
+        // V9: países base sin duplicar los que ya existían ("Argentina") ni tocar sus IDs; el relleno "-" queda
+        assertThat(versiones).contains("9:SQL");
+        assertThat(jdbc.queryForObject("select count(*) from pais where nombre = 'Argentina'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select id_pais from pais where nombre = 'Argentina'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from pais where nombre = 'Japón'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from pais where nombre = '-'", Long.class)).isEqualTo(1);
+
         assertThat(jdbc.queryForList("select nombre from biblioteca order by orden, id_biblioteca", String.class))
                 .containsExactly("Ramiro #1", "Ramiro #2", "Oficina", "Oficina · escalera", "Mesa de luz");
 

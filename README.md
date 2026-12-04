@@ -64,6 +64,11 @@ scripts/deploy.sh --env    # además reemplaza el .env del servidor por el local
 
 Necesita el alias `servidor-casa` en `~/.ssh/config` con una clave sin contraseña autorizada en el servidor (`ssh-copy-id`), y que el usuario de allá esté en el grupo `docker`. Se configura con `DEPLOY_HOST`, `DEPLOY_DIR` (por defecto `~/biblioteca`) y `DEPLOY_APP_PORT` (por defecto 8081, porque el 8080 del servidor está ocupado). Solo toca el proyecto compose `biblioteca`: los demás contenedores del servidor no se tocan.
 
+**Backups en el servidor** (los instala el deploy en el crontab del usuario, sin sudo):
+- `scripts/backup-diario.sh`: uno por día en `backups/diarios/`, comprimido (`.sql.gz`), y quedan los **5 últimos**. Como la PC no está siempre prendida, cron lo intenta al arrancar (a los 3 minutos) y cada hora; si ya hay uno de hoy, no hace nada. Log en `backups/diarios/backup.log`.
+- Antes de cada despliegue: `backups/despliegues/`, también comprimidos y con los 5 últimos.
+- Restaurar: `gunzip -k backups/diarios/<archivo>.sql.gz && scripts/importar.sh backups/diarios/<archivo>.sql`.
+
 ### Variables de entorno (`.env`)
 
 | Variable | Para qué | Default |
@@ -149,6 +154,7 @@ El esquema ahora se versiona con **Flyway** (`src/main/resources/db/migration`):
 - `V5__historial_analisis_foto.sql`: tabla `analisis_foto` con las últimas fotos analizadas y la respuesta de la IA. No toca datos existentes.
 - `V6__perfiles_tenencia_y_actividad.sql`: orden e ícono de cada perfil (`usuario`); estado del libro (`EN_ESTANTE`, `LEYENDO`, `FUERA`), quién lo tiene, desde cuándo y una versión para detectar ediciones simultáneas (`libro`); y la tabla `evento_libro` con el historial. Todos los libros quedan «en el estante», en el mismo estante de siempre. El historial guarda los nombres del momento: renombrar o borrar un libro, un perfil o una biblioteca no cambia lo que dicen los eventos viejos.
 - `V8__lugares_y_forma_de_los_muebles.sql`: cada lugar tiene un `tipo` (`BIBLIOTECA`, `MESA`, `CAJA`, `PILA`) y un `color`; cada estante, su posición en una grilla (`columna`, `fila` desde abajo, `ancho`, `alto`), un nombre y un color opcionales. Los estantes existentes quedan como estaban (una columna, en el mismo orden) y los libros no se tocan. El historial guarda también cómo se llamaba el estante; los eventos anteriores se completan con «Estante N».
+- `V9__paises_base.sql`: la lista de países (los 193 de la ONU más Palestina, Taiwán, Kosovo, Ciudad del Vaticano y Puerto Rico) con su nombre en español. La carga por foto los recibe como «Países existentes» y usa esos nombres. No duplica los que ya existen, aunque estén sin tilde.
 
 Con una base existente sin historial de Flyway, la toma como versión 1 y aplica de V2 en adelante. Con una base vacía, las aplica todas.
 
