@@ -59,10 +59,12 @@ Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios
 
 ```bash
 scripts/deploy.sh          # actualizar (no toca el .env del servidor)
-scripts/deploy.sh --env    # además reemplaza el .env del servidor por el local, con APP_PORT=8081
+scripts/deploy.sh --env    # además reemplaza el .env del servidor por el local, con APP_PORT=80
 ```
 
-Necesita el alias `servidor-casa` en `~/.ssh/config` con una clave sin contraseña autorizada en el servidor (`ssh-copy-id`), y que el usuario de allá esté en el grupo `docker`. Se configura con `DEPLOY_HOST`, `DEPLOY_DIR` (por defecto `~/biblioteca`) y `DEPLOY_APP_PORT` (por defecto 8081, porque el 8080 del servidor está ocupado). Solo toca el proyecto compose `biblioteca`: los demás contenedores del servidor no se tocan.
+Necesita el alias `servidor-casa` en `~/.ssh/config` con una clave sin contraseña autorizada en el servidor (`ssh-copy-id`), y que el usuario de allá esté en el grupo `docker`. Se configura con `DEPLOY_HOST`, `DEPLOY_DIR` (por defecto `~/biblioteca`) y `DEPLOY_APP_PORT` (por defecto 80). Solo toca el proyecto compose `biblioteca`: los demás contenedores del servidor no se tocan.
+
+**Nombre en la red: `http://biblioteca.local`**. El deploy instala el servicio de usuario `biblioteca-mdns` (`scripts/mdns-publicar.sh`), que publica el nombre por mDNS con avahi, sin root y sin cambiar el hostname. Arranca solo al prender la PC (el usuario tiene *linger*). Celulares, Windows y Mac lo resuelven solos; en Linux hace falta `avahi-daemon` activo y `libnss-mdns`. Por IP sigue andando: `http://<IP-del-servidor>`.
 
 **Backups en el servidor** (los instala el deploy en el crontab del usuario, sin sudo):
 - `scripts/backup-diario.sh`: uno por día en `backups/diarios/`, comprimido (`.sql.gz`), y quedan los **5 últimos**. Como la PC no está siempre prendida, cron lo intenta al arrancar (a los 3 minutos) y cada hora; si ya hay uno de hoy, no hace nada. Log en `backups/diarios/backup.log`.
