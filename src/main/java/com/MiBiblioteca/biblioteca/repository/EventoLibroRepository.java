@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import com.MiBiblioteca.biblioteca.entity.EventoLibro;
 
@@ -19,4 +20,17 @@ public interface EventoLibroRepository extends JpaRepository<EventoLibro, Long> 
     List<EventoLibro> findAllByOrderByFechaDescIdEventoDesc(Pageable pagina);
 
     Optional<EventoLibro> findFirstByLibro_IdLibroOrderByFechaDescIdEventoDesc(Long idLibro);
+
+    /** [idUsuario, cantidad] de acciones registradas por cada perfil (sin las de perfiles borrados). */
+    @Query("select e.actor.idUsuario, count(e) from EventoLibro e where e.actor is not null group by e.actor.idUsuario")
+    List<Object[]> contarPorActor();
+
+    /** [idUsuario, cantidad] de veces que cada perfil sacó un libro para leerlo. */
+    @Query("select e.tenedor.idUsuario, count(e) from EventoLibro e where e.tenedor is not null"
+            + " and e.tipo = com.MiBiblioteca.biblioteca.enums.TipoEvento.LEYENDO group by e.tenedor.idUsuario")
+    List<Object[]> contarLecturasPorTenedor();
+
+    /** [idLibro, tipo, cantidad] para los libros que siguen en el catálogo. */
+    @Query("select e.libro.idLibro, e.tipo, count(e) from EventoLibro e where e.libro is not null group by e.libro.idLibro, e.tipo")
+    List<Object[]> contarPorLibroYTipo();
 }
