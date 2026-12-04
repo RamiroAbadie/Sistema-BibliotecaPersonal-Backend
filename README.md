@@ -236,6 +236,7 @@ Necesitan Docker corriendo, porque levantan un **MySQL 8.4 real** con Testcontai
 Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "campo": "mensaje" } }`.
 - `404` solo cuando el recurso no existe.
 - `400` para validación, con errores por campo (`titulo`, `autores[0].sexo`, …).
+- `403 NO_PERMITIDO` cuando el perfil activo no puede hacerlo (editar o borrar el comentario de otro).
 - `409` para conflictos (por ejemplo, borrar un autor que tiene libros).
 - `500` para errores internos: se loguean y no se disfrazan de 404.
 
@@ -244,18 +245,20 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 | `/api/perfiles` | `GET` (en orden), `GET /{id}` |
 | `/api/libros` | `GET`, `GET /{id}`, `POST` (201), `PUT /{id}` (reemplazo completo, con `version`), `PATCH /{id}/ubicacion` `{ubicacionId, clientRequestId}` (mover; solo si está en el estante), `DELETE /{id}` |
 | `/api/libros/{id}/salida` | `POST {modo: LEYENDO\|FUERA, tenedorId?, clientRequestId}`: «Lo estoy leyendo» o «Fuera del estante» (con otro responsable) |
-| `/api/libros/{id}/devolucion` | `POST {ubicacionId?, clientRequestId}`: a su estante habitual o a otro, que pasa a ser el habitual |
+| `/api/libros/{id}/devolucion` | `POST {ubicacionId?, terminado?, clientRequestId}`: a su estante habitual o a otro, que pasa a ser el habitual. Con `terminado: true`, quien lo tenía queda anotado como lector |
+| `/api/libros/{id}/leido` | `PUT` «Ya lo leí» del perfil activo (repetirlo no cambia nada), `DELETE` lo deshace. Devuelven el libro. Deja un evento `LEIDO` en el historial y la actividad (se borra al desmarcar). No cambia la `version` del libro |
+| `/api/libros/{id}/comentarios` | `GET` (del más viejo al más nuevo, no necesita perfil), `POST {texto, spoiler?, clientRequestId?}` (201), `PUT /{idComentario} {texto, spoiler?}`, `DELETE /{idComentario}`. Hasta 2000 caracteres; se conservan los renglones. Solo el autor edita o borra el suyo: si no, `403 NO_PERMITIDO`. `spoiler`: la app lo muestra tapado a quien no lo leyó. Se borran con el libro |
 | `/api/libros/{id}/eventos`, `/api/actividad?limite=60` | Historial del libro y actividad reciente de la casa (lo más nuevo primero) |
 | `/api/estadisticas` | `GET`: las estadísticas de toda la casa, calculadas en el momento (totales, pendientes, rankings, países, autoras/autores, largo de los libros, muebles, afuera, datos por completar, números de cada perfil y compatibilidad, récords, abecedario de títulos, deseados). Los rellenos de los datos viejos (país «-», «Sin editorial») cuentan como dato faltante. No necesita perfil |
 | `/api/libros/analisis-foto` | `POST` multipart (`foto`, `?forzar=true` opcional) → borrador (`analisisId`, `reutilizado`); no crea libros, guarda la foto en el historial. `GET` → `{ enCurso, analisis }` (historial sin fotos y cuántos análisis siguen esperando a la IA), `GET /{id}` → borrador sin llamar a la IA, `GET /{id}/foto`, `DELETE /{id}` |
 | `/api/bibliotecas` | Lugares donde se guardan libros. `GET` (con estantes; `cantidadLibros` cuenta los presentes y `cantidadFuera` los que están afuera; cada estante trae su posición en la grilla y su `etiqueta`), `POST`/`PUT /{id}` con `{nombre, tipo?, color?, estantes: [{idUbicacion?, columna, fila, ancho, alto, nombre?, color?}]}` o, para una columna simple, `{nombre, cantidadEstantes}`. `tipo`: `BIBLIOTECA`, `MESA`, `CAJA` o `PILA`; `color`: `#RRGGBB` o null (la madera de la app). Los estantes con `idUbicacion` se conservan con sus libros; los que faltan se quitan solo si están vacíos; no pueden encimarse. Los números se recalculan por posición (1 = abajo a la izquierda). `DELETE /{id}`: solo si está vacío. Un libro afuera sigue ocupando su estante habitual. |
 | `/api/autores`, `/api/editoriales`, `/api/generos`, `/api/paises` | CRUD (listados ordenados alfabéticamente) |
-| `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por perfil (todavía sin pantalla en el frontend). Ya no hay `POST /api/usuarios`: los perfiles salen de `PERFILES`. |
+| `/api/usuarios`, `/api/deseados` | Leídos y lista de deseos por perfil (los deseos todavía sin pantalla en el frontend; los leídos se marcan desde la ficha con `/api/libros/{id}/leido`). Ya no hay `POST /api/usuarios`: los perfiles salen de `PERFILES`. |
 | `/api/sello` | `GET`, `PUT {nombre, lema?, logo, iniciales?, tinta, direccion?}`: el sello de las etiquetas QR, uno para toda la casa. `direccion` es solo `http(s)://host[:puerto]` (lo que va dentro del QR); vacía = la del navegador |
 | `/api/etiquetas` | `GET` (libros con etiqueta: `enHoja`, `agregada`, `impresa`), `POST /hoja {ids}` (sumar a la hoja para imprimir), `DELETE /hoja/{idLibro}`, `POST /impresas {ids}` (salen de la hoja con fecha). Devuelven la lista completa |
 | `/api/config` | `{ analisisFotoDisponible, fotoMaxBytes, historialFotos }` (sin secretos) |
 
-**Quién hace cada cosa**: las operaciones que cambian dónde está un libro (alta, edición, mover, sacar, devolver, borrar) llevan el header `X-Perfil-Id` con el perfil activo. Sin él responden `400 PERFIL_REQUERIDO`, y con un perfil que no existe, `409 PERFIL_INEXISTENTE`. Ese perfil es el **actor** del evento; quién **tiene** el libro es otro dato (`tenedor`).
+**Quién hace cada cosa**: las operaciones que cambian un libro (alta, edición, mover, sacar, devolver, borrar, marcar leído, comentar) llevan el header `X-Perfil-Id` con el perfil activo. Sin él responden `400 PERFIL_REQUERIDO`, y con un perfil que no existe, `409 PERFIL_INEXISTENTE`. Ese perfil es el **actor** del evento; quién **tiene** el libro es otro dato (`tenedor`).
 
 **Concurrencia**: cada operación bloquea la fila del libro y guarda estado + evento en la misma transacción. Si dos personas lo sacan a la vez, una lo consigue y la otra recibe `409` con quién lo tiene. El mismo `clientRequestId` repetido (doble toque, reintento sin red) devuelve el resultado ya registrado sin duplicar el evento. Un `PUT` que cambia la ubicación con una `version` vieja se rechaza con `409` y dice dónde quedó el libro.
 
@@ -273,7 +276,7 @@ Errores en un formato único: `{ "status", "code", "message", "fieldErrors": { "
 
 **Libros sin autor** (anónimos, institucionales como una constitución, u obras colectivas como una enciclopedia): se mandan con `"sinAutor": true` y `autores` vacía o sin enviar. Mandar `sinAutor: true` con autores, o ningún autor sin `sinAutor`, es un error de validación en `autores`. La carga por foto devuelve `sinAutor: true` solo cuando la IA reconoce que la obra no tiene autor; si simplemente no encontró al autor devuelve `sinAutor: false` con `autores` vacía y una advertencia.
 
-`LibroResponse` incluye los IDs de cada relación (`ubicacion.idUbicacion`, `autores[].idAutor`, …), así la edición no depende de los nombres, y `sinAutor` (true cuando el libro no tiene autores). Además trae `estado`, `tenedor` (`{idUsuario, nombre, avatar}` o `null`), `fueraDesde` y `version`. Mientras está afuera, `ubicacion` es su estante habitual.
+`LibroResponse` incluye los IDs de cada relación (`ubicacion.idUbicacion`, `autores[].idAutor`, …), así la edición no depende de los nombres, y `sinAutor` (true cuando el libro no tiene autores). Además trae `estado`, `tenedor` (`{idUsuario, nombre, avatar}` o `null`), `fueraDesde`, `version` y `lectores` (los perfiles que ya lo leyeron, en el orden del selector). Mientras está afuera, `ubicacion` es su estante habitual.
 
 ## ✨ Autor
 Desarrollado por Ramiro Abadie, para uso personal y familiar.

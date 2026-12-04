@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.hibernate.annotations.OptimisticLock;
+
 import com.MiBiblioteca.biblioteca.enums.EstadoLibro;
 
 import jakarta.persistence.*;
@@ -53,6 +55,14 @@ public class Libro {
     /** Identificador del borrador que generó el alta (idempotencia del POST). */
     @Column(unique = true, length = 64)
     private String clientRequestId;
+
+    /**
+     * Quiénes de la casa ya lo leyeron. Lado inverso de Usuario.librosLeidos:
+     * se escribe con UsuarioRepository (no cambia la versión del libro).
+     */
+    @ManyToMany(mappedBy = "librosLeidos")
+    @OptimisticLock(excluded = true)
+    private List<Usuario> lectores = new ArrayList<>();
 
     @ManyToMany
     @JoinTable(

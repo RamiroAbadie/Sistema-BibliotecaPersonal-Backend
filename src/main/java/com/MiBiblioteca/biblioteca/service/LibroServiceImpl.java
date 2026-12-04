@@ -204,6 +204,8 @@ public class LibroServiceImpl implements LibroService {
         Ubicacion habitual = libro.getUbicacion();
         Ubicacion destino = request.getUbicacionId() == null ? habitual : buscarEstante(request.getUbicacionId());
         Usuario loTenia = libro.getTenedor();
+        // Primero el leído: en el historial (lo más nuevo arriba) queda debajo de la devolución
+        if (request.isTerminado()) anotarLectura(libro, loTenia, actor);
 
         libro.setUbicacion(destino);
         libro.setEstado(EstadoLibro.EN_ESTANTE);
@@ -217,6 +219,42 @@ public class LibroServiceImpl implements LibroService {
                 .destino(destino)
                 .guardar();
         return DtoMapper.toResponse(libro);
+    }
+
+    // ── Leídos ───────────────────────────────────────────────────────────────
+    //
+    // También con la fila del libro bloqueada: un doble toque no duplica el
+    // evento LEIDO. No cambian la versión del libro (no es un dato del ejemplar).
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public LibroResponse marcarLeido(Long id, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario lector = perfilService.requerirPerfilActivo(idPerfil);
+        anotarLectura(libro, lector, lector);
+        return DtoMapper.toResponse(libro);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public LibroResponse desmarcarLeido(Long id, Long idPerfil) {
+        Libro libro = bloquearLibro(id);
+        Usuario lector = perfilService.requerirPerfilActivo(idPerfil);
+        if (usuarioRepository.desmarcarLeido(lector.getIdUsuario(), id) > 0) {
+            eventoRepository.borrarLeidos(id, lector.getIdUsuario());
+            libro.getLectores().removeIf(u -> u.getIdUsuario().equals(lector.getIdUsuario()));
+        }
+        return DtoMapper.toResponse(libro);
+    }
+
+    /** Anota al lector y deja el evento LEIDO, salvo que ya lo tuviera como leído. */
+    private void anotarLectura(Libro libro, Usuario lector, Usuario actor) {
+        if (lector == null) return;
+        boolean yaLoLeyo = libro.getLectores().stream().anyMatch(u -> u.getIdUsuario().equals(lector.getIdUsuario()));
+        if (yaLoLeyo) return;
+        usuarioRepository.marcarLeido(lector.getIdUsuario(), libro.getIdLibro());
+        libro.getLectores().add(lector);
+        eventos.nuevo(TipoEvento.LEIDO, libro, actor, null).tenedor(lector).guardar();
     }
 
     @Override

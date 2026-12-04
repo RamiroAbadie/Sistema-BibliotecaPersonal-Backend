@@ -1,5 +1,7 @@
 package com.MiBiblioteca.biblioteca.service.mapper;
 
+import java.util.Comparator;
+
 import com.MiBiblioteca.biblioteca.entity.*;
 import com.MiBiblioteca.biblioteca.entity.dto.*;
 
@@ -7,6 +9,11 @@ import com.MiBiblioteca.biblioteca.entity.dto.*;
 public final class DtoMapper {
 
     private DtoMapper() { }
+
+    /** El orden del selector de perfiles. */
+    private static final Comparator<Usuario> POR_ORDEN =
+            Comparator.comparing(Usuario::getOrden, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(Usuario::getIdUsuario);
 
     public static LibroResponse toResponse(Libro libro) {
         LibroResponse dto = new LibroResponse();
@@ -17,6 +24,9 @@ public final class DtoMapper {
         dto.setEstado(libro.getEstado());
         dto.setTenedor(libro.getTenedor() != null ? toPerfil(libro.getTenedor()) : null);
         dto.setFueraDesde(libro.getFueraDesde());
+        dto.setLectores(libro.getLectores().stream()
+                .sorted(POR_ORDEN)
+                .map(DtoMapper::toPerfil).toList());
         dto.setVersion(libro.getVersion());
         dto.setAutores(libro.getAutores().stream().map(DtoMapper::toResponse).toList());
         dto.setSinAutor(dto.getAutores().isEmpty());
@@ -107,6 +117,26 @@ public final class DtoMapper {
                 u != null ? u.getIdUbicacion() : null,
                 u != null ? u.getBiblioteca().getIdBiblioteca() : null,
                 biblioteca, estante, etiqueta);
+    }
+
+    /** Si el perfil ya no existe, el autor queda solo con el nombre de ese momento. */
+    public static ComentarioResponse toResponse(ComentarioLibro c) {
+        ComentarioResponse dto = new ComentarioResponse();
+        dto.setIdComentario(c.getIdComentario());
+        dto.setIdLibro(c.getLibro().getIdLibro());
+        PerfilResponse autor;
+        if (c.getAutor() != null) {
+            autor = toPerfil(c.getAutor());
+        } else {
+            autor = new PerfilResponse();
+            autor.setNombre(c.getAutorNombre());
+        }
+        dto.setAutor(autor);
+        dto.setTexto(c.getTexto());
+        dto.setSpoiler(c.isSpoiler());
+        dto.setFecha(c.getFecha());
+        dto.setEditado(c.getEditado());
+        return dto;
     }
 
     public static UsuarioResponse toResponse(Usuario usuario) {

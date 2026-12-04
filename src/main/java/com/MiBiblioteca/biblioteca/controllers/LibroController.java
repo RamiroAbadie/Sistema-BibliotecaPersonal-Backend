@@ -80,11 +80,27 @@ public class LibroController {
         return ResponseEntity.ok(libroService.sacarLibro(id, request, idPerfil));
     }
 
-    /** «Devolver al estante»: sin ubicacionId, al habitual. Si ya estaba en el estante: 409. */
+    /**
+     * «Devolver al estante»: sin ubicacionId, al habitual. Con terminado, quien
+     * lo tenía queda anotado como lector. Si ya estaba en el estante: 409.
+     */
     @PostMapping("/{id}/devolucion")
     public ResponseEntity<LibroResponse> devolverLibro(@PathVariable Long id, @Valid @RequestBody DevolucionLibroRequest request,
                                                        @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
         return ResponseEntity.ok(libroService.devolverLibro(id, request, idPerfil));
+    }
+
+    /** «Ya lo leí» del perfil activo: lo ve toda la casa (lectores del libro y actividad). */
+    @PutMapping("/{id}/leido")
+    public LibroResponse marcarLeido(@PathVariable Long id,
+                                     @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return libroService.marcarLeido(id, idPerfil);
+    }
+
+    @DeleteMapping("/{id}/leido")
+    public LibroResponse desmarcarLeido(@PathVariable Long id,
+                                        @RequestHeader(value = PERFIL, required = false) Long idPerfil) {
+        return libroService.desmarcarLeido(id, idPerfil);
     }
 
     /** Historial del libro, del más reciente al más viejo. */

@@ -23,6 +23,8 @@ public class LibroResponse {
     /** Quién lo tiene mientras está afuera. */
     private PerfilResponse tenedor;
     private Instant fueraDesde;
+    /** Quiénes de la casa ya lo leyeron, en el orden de los perfiles. */
+    private List<PerfilResponse> lectores;
     /** Mandarla en el PUT para detectar ediciones sobre datos viejos. */
     private Long version;
     private List<AutorResponse> autores;

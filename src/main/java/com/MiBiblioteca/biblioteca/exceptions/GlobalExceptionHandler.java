@@ -27,6 +27,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 /**
  * Traduce excepciones a {@link ApiError}. Distingue:
  *  - 400 validación (con errores por campo) / cuerpo ilegible
+ *  - 403 el perfil activo no puede hacerlo (ej.: editar el comentario de otro)
  *  - 404 recurso inexistente (solo NotFoundException o ruta inexistente)
  *  - 409 conflicto con los datos
  *  - 5xx errores del análisis de foto (recuperables, con mensaje para la persona)
@@ -49,6 +50,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ApiError> handleConflict(ConflictException ex) {
         return build(HttpStatus.CONFLICT, "CONFLICTO", ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(ProhibidoException.class)
+    public ResponseEntity<ApiError> handleProhibido(ProhibidoException ex) {
+        return build(HttpStatus.FORBIDDEN, "NO_PERMITIDO", ex.getMessage(), null);
     }
 
     @ExceptionHandler(InvalidRequestException.class)

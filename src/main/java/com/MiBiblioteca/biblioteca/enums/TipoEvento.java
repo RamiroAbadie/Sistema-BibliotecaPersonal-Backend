@@ -12,6 +12,11 @@ public enum TipoEvento {
     FUERA,
     /** Volvió a un estante (el habitual u otro, que pasa a ser el habitual). */
     DEVUELTO,
+    /**
+     * Alguien lo terminó de leer: tenedor = quién lo leyó, actor = quién lo
+     * anotó. Es el único evento que se borra: si se desmarca el leído.
+     */
+    LEIDO,
     /** Se borró del catálogo. */
     ELIMINADO
 }

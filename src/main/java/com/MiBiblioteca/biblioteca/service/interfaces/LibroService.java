@@ -33,5 +33,11 @@ public interface LibroService {
     /** «Devolver al estante»: al habitual o a otro, que pasa a ser el habitual. */
     LibroResponse devolverLibro(Long id, DevolucionLibroRequest request, Long idPerfil);
 
+    /** «Ya lo leí»: el perfil activo queda como lector (repetirlo no cambia nada). */
+    LibroResponse marcarLeido(Long id, Long idPerfil);
+
+    /** Deshace el «Ya lo leí» del perfil activo y borra su evento LEIDO. */
+    LibroResponse desmarcarLeido(Long id, Long idPerfil);
+
     void deleteLibro(Long id, Long idPerfil);
 }
