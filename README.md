@@ -53,6 +53,17 @@ Tip: en el celular, «Agregar a la pantalla de inicio» la deja como una app.
 
 Los datos viven en el volumen `biblioteca_biblioteca-db`: sobreviven a reinicios, `down` y rebuilds.
 
+### 🖥️ Desplegar en el servidor de la casa
+
+`scripts/deploy.sh` sube lo **commiteado** de los dos repos al servidor por SSH, respalda la base allá (`backups/` en el servidor) y reconstruye con `docker compose up -d --build --wait`. Al final comprueba que la app responda.
+
+```bash
+scripts/deploy.sh          # actualizar (no toca el .env del servidor)
+scripts/deploy.sh --env    # además reemplaza el .env del servidor por el local, con APP_PORT=8081
+```
+
+Necesita el alias `servidor-casa` en `~/.ssh/config` con una clave sin contraseña autorizada en el servidor (`ssh-copy-id`), y que el usuario de allá esté en el grupo `docker`. Se configura con `DEPLOY_HOST`, `DEPLOY_DIR` (por defecto `~/biblioteca`) y `DEPLOY_APP_PORT` (por defecto 8081, porque el 8080 del servidor está ocupado). Solo toca el proyecto compose `biblioteca`: los demás contenedores del servidor no se tocan.
+
 ### Variables de entorno (`.env`)
 
 | Variable | Para qué | Default |
