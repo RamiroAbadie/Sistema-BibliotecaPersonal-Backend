@@ -22,6 +22,7 @@ public final class DtoMapper {
         dto.setPaginas(libro.getPaginas());
         dto.setUbicacion(libro.getUbicacion() != null ? toResponse(libro.getUbicacion()) : null);
         dto.setPosicion(libro.getPosicion());
+        dto.setEspacioAntes(libro.getPosicion() != null && libro.isEspacioAntes());
         dto.setEstado(libro.getEstado());
         dto.setTenedor(libro.getTenedor() != null ? toPerfil(libro.getTenedor()) : null);
         dto.setFueraDesde(libro.getFueraDesde());

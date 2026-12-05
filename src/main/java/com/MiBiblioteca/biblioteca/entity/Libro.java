@@ -43,6 +43,14 @@ public class Libro {
     @OptimisticLock(excluded = true)
     private Integer posicion;
 
+    /**
+     * Hay un espacio vacío antes de este libro en el estante: empieza una
+     * tanda. Solo con lugar y si no es el primero. Tampoco cambia la versión.
+     */
+    @OptimisticLock(excluded = true)
+    @Column(nullable = false)
+    private boolean espacioAntes;
+
     /** Dónde está ahora el ejemplar físico: en su estante o afuera con alguien. */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -99,7 +107,10 @@ public class Libro {
 
     /** Cambia el estante habitual: en uno distinto, el libro todavía no tiene lugar. */
     public void cambiarDeEstante(Ubicacion destino) {
-        if (ubicacion == null || !ubicacion.getIdUbicacion().equals(destino.getIdUbicacion())) posicion = null;
+        if (ubicacion == null || !ubicacion.getIdUbicacion().equals(destino.getIdUbicacion())) {
+            posicion = null;
+            espacioAntes = false;
+        }
         ubicacion = destino;
     }
 }

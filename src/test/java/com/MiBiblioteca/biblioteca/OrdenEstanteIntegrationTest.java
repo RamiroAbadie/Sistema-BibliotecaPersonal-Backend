@@ -135,7 +135,57 @@ class OrdenEstanteIntegrationTest extends IntegrationTestBase {
         ordenar(999_999_999L, a).andExpect(status().isNotFound());
     }
 
+    @Test
+    void espaciosEntreTandas_seGuardanYNoSePierdenCuandoSeVaElPrimeroDeLaTanda() throws Exception {
+        long a = crearLibro("A " + sfx, estante1);
+        long b = crearLibro("B " + sfx, estante1);
+        long c = crearLibro("C " + sfx, estante1);
+        long d = crearLibro("D " + sfx, estante1);
+        long e = crearLibro("E " + sfx, estante1);
+        long version = leer(mvc.perform(get("/api/libros/" + c))).get("version").asLong();
+
+        // Tandas: [A B] · [C D] · [E]. Un espacio antes del primero no cuenta.
+        JsonNode estante = leer(ordenarConEspacios(estante1, List.of(a, b, c, d, e), List.of(a, c, e)).andExpect(status().isOk()));
+        assertThat(espacios(estante)).containsExactly("false", "false", "true", "false", "true");
+        assertThat(leer(mvc.perform(get("/api/libros/" + c))).get("version").asLong()).isEqualTo(version);
+
+        // Se va C (empezaba la tanda): el espacio pasa a D
+        como(ramiro, patch("/api/libros/" + c + "/ubicacion"), Map.of("ubicacionId", estante2)).andExpect(status().isOk());
+        assertThat(espacioAntes(c)).isFalse();
+        assertThat(espacioAntes(d)).isTrue();
+        // Afuera conserva su espacio; devuelto a su estante, también
+        como(ramiro, post("/api/libros/" + d + "/salida"), Map.of("modo", "LEYENDO")).andExpect(status().isOk());
+        como(ramiro, post("/api/libros/" + d + "/devolucion"), Map.of()).andExpect(status().isOk());
+        assertThat(espacioAntes(d)).isTrue();
+        // Se borra D, la tanda queda vacía: el espacio pasa a E (que ya lo tenía)
+        como(ramiro, delete("/api/libros/" + d)).andExpect(status().isNoContent());
+        assertThat(espacioAntes(e)).isTrue();
+        // Editar sin cambiar de estante no lo mueve; dejar a E sin lugar le saca el espacio
+        como(ramiro, put("/api/libros/" + e), libro("E editado " + sfx, estante1)).andExpect(status().isOk());
+        assertThat(espacioAntes(e)).isTrue();
+        estante = leer(ordenar(estante1, a, b).andExpect(status().isOk()));
+        assertThat(espacios(estante)).containsOnly("false");
+
+        // Un espacio antes de un libro que no está en el orden: error
+        ordenarConEspacios(estante1, List.of(a, b), List.of(e)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.espacios").value("Cada espacio tiene que estar antes de un libro del orden"));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private ResultActions ordenarConEspacios(long idUbicacion, List<Long> libros, List<Long> espacios) throws Exception {
+        return enviar(put("/api/bibliotecas/estantes/" + idUbicacion + "/orden"), Map.of("libros", libros, "espacios", espacios));
+    }
+
+    private boolean espacioAntes(long idLibro) throws Exception {
+        return leer(mvc.perform(get("/api/libros/" + idLibro))).get("espacioAntes").asBoolean();
+    }
+
+    private static List<String> espacios(JsonNode libros) {
+        List<String> r = new ArrayList<>();
+        libros.forEach(l -> r.add(l.get("espacioAntes").asText()));
+        return r;
+    }
 
     private ResultActions ordenar(long idUbicacion, long... libros) throws Exception {
         List<Long> ids = new ArrayList<>();

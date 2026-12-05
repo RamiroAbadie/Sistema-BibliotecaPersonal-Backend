@@ -24,6 +24,8 @@ public class LibroResponse {
      * entre los libros del mismo estante: puede haber saltos.
      */
     private Integer posicion;
+    /** Hay un espacio vacío antes de este libro en el estante: empieza una tanda. */
+    private boolean espacioAntes;
     /** Dónde está ahora: EN_ESTANTE, LEYENDO o FUERA. */
     private EstadoLibro estado;
     /** Quién lo tiene mientras está afuera. */

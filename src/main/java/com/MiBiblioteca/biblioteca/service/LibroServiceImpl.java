@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -147,6 +148,7 @@ public class LibroServiceImpl implements LibroService {
         Ubicacion origen = libro.getUbicacion();
         if (origen.getIdUbicacion().equals(destino.getIdUbicacion())) return DtoMapper.toResponse(libro);
 
+        dejarLugar(libro, destino);
         libro.cambiarDeEstante(destino);
         libroRepository.saveAndFlush(libro);
         eventos.nuevo(TipoEvento.MOVIDO, libro, actor, clave).origen(origen).destino(destino).guardar();
@@ -212,6 +214,7 @@ public class LibroServiceImpl implements LibroService {
         // Primero el leído: en el historial (lo más nuevo arriba) queda debajo de la devolución
         if (request.isTerminado()) anotarLectura(libro, loTenia, actor);
 
+        dejarLugar(libro, destino);
         libro.cambiarDeEstante(destino);
         libro.setEstado(EstadoLibro.EN_ESTANTE);
         libro.setTenedor(null);
@@ -285,6 +288,10 @@ public class LibroServiceImpl implements LibroService {
         if (new HashSet<>(orden).size() != orden.size()) {
             throw new InvalidRequestException(Map.of("libros", "Un libro aparece dos veces en el orden"));
         }
+        Set<Long> espacios = request.getEspacios() == null ? Set.of() : new HashSet<>(request.getEspacios());
+        if (!new HashSet<>(orden).containsAll(espacios)) {
+            throw new InvalidRequestException(Map.of("espacios", "Cada espacio tiene que estar antes de un libro del orden"));
+        }
         Map<Long, Libro> delEstante = libroRepository.bloquearEstante(idUbicacion).stream()
                 .collect(Collectors.toMap(Libro::getIdLibro, Function.identity()));
         List<Long> ajenos = orden.stream().filter(id -> !delEstante.containsKey(id)).toList();
@@ -294,8 +301,12 @@ public class LibroServiceImpl implements LibroService {
                     .orElse("se borró uno de los libros");
             throw new ConflictException("Mientras ordenabas, " + cual + ". Revisá el orden y volvé a guardar.");
         }
-        delEstante.values().forEach(l -> l.setPosicion(null));
-        for (int i = 0; i < orden.size(); i++) delEstante.get(orden.get(i)).setPosicion(i + 1);
+        delEstante.values().forEach(l -> { l.setPosicion(null); l.setEspacioAntes(false); });
+        for (int i = 0; i < orden.size(); i++) {
+            Libro l = delEstante.get(orden.get(i));
+            l.setPosicion(i + 1);
+            l.setEspacioAntes(i > 0 && espacios.contains(l.getIdLibro())); // antes del primero no hay tanda que separar
+        }
         libroRepository.flush();
         return delEstante.values().stream().sorted(EN_EL_ESTANTE).map(DtoMapper::toResponse).toList();
     }
@@ -305,11 +316,24 @@ public class LibroServiceImpl implements LibroService {
     public void deleteLibro(Long id, Long idPerfil) {
         Libro libro = bloquearLibro(id);
         Usuario actor = perfilService.requerirPerfilActivo(idPerfil);
+        dejarLugar(libro, null);
         // El historial del libro se conserva (con su título) y queda este último evento
         eventos.nuevo(TipoEvento.ELIMINADO, libro, actor, null).sinLibro()
                 .origen(libro.getUbicacion()).tenedor(libro.getTenedor()).guardar();
         libroRepository.quitarDeLeidos(id);
         libroRepository.delete(libro);
+    }
+
+    /**
+     * Antes de que el libro deje su lugar (pasa a otro estante o se borra): si
+     * empezaba una tanda, el espacio pasa al que sigue, así la tanda no se pierde.
+     */
+    private void dejarLugar(Libro libro, Ubicacion destino) {
+        if (libro.getPosicion() == null || !libro.isEspacioAntes()) return;
+        Long actual = libro.getUbicacion().getIdUbicacion();
+        if (destino != null && actual.equals(destino.getIdUbicacion())) return;
+        libroRepository.findFirstByUbicacion_IdUbicacionAndPosicionGreaterThanOrderByPosicionAsc(actual, libro.getPosicion())
+                .ifPresent(siguiente -> siguiente.setEspacioAntes(true));
     }
 
     private Libro bloquearLibro(Long id) {
@@ -372,6 +396,7 @@ public class LibroServiceImpl implements LibroService {
 
         libro.setTitulo(Texto.limpiar(req.getTitulo()));
         libro.setPaginas(req.getPaginas());
+        dejarLugar(libro, ubicacion);
         libro.cambiarDeEstante(ubicacion);
         libro.setAutores(autores);
         libro.setEditoriales(editoriales);
