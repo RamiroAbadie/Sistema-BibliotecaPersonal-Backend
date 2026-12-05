@@ -18,6 +18,12 @@ public class LibroResponse {
     private Integer paginas;
     /** Estante habitual: donde va el libro (también mientras está afuera). */
     private UbicacionResponse ubicacion;
+    /**
+     * Lugar dentro de ese estante (de izquierda a derecha; en una mesa o una
+     * pila, de abajo hacia arriba), o null si no tiene. Solo importa el orden
+     * entre los libros del mismo estante: puede haber saltos.
+     */
+    private Integer posicion;
     /** Dónde está ahora: EN_ESTANTE, LEYENDO o FUERA. */
     private EstadoLibro estado;
     /** Quién lo tiene mientras está afuera. */

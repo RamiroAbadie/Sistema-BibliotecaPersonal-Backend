@@ -34,6 +34,15 @@ public class Libro {
     @JoinColumn(name = "idUbicacion", nullable = false)
     private Ubicacion ubicacion;
 
+    /**
+     * Lugar dentro del estante habitual, de izquierda a derecha (en una mesa o
+     * una pila, de abajo hacia arriba); null = sin lugar. Solo importa el orden
+     * entre los libros del estante. Ordenar no cambia la versión del libro: no
+     * choca con una edición abierta en otro lado.
+     */
+    @OptimisticLock(excluded = true)
+    private Integer posicion;
+
     /** Dónde está ahora el ejemplar físico: en su estante o afuera con alguien. */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -87,4 +96,10 @@ public class Libro {
         inverseJoinColumns = @JoinColumn(name = "idEditorial")
     )
     private List<Editorial> editoriales = new ArrayList<>();
+
+    /** Cambia el estante habitual: en uno distinto, el libro todavía no tiene lugar. */
+    public void cambiarDeEstante(Ubicacion destino) {
+        if (ubicacion == null || !ubicacion.getIdUbicacion().equals(destino.getIdUbicacion())) posicion = null;
+        ubicacion = destino;
+    }
 }

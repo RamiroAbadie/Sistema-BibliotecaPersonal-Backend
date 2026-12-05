@@ -6,6 +6,7 @@ import com.MiBiblioteca.biblioteca.entity.dto.DevolucionLibroRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.LibroRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.LibroResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.MoverLibroRequest;
+import com.MiBiblioteca.biblioteca.entity.dto.OrdenEstanteRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.SalidaLibroRequest;
 
 /**
@@ -38,6 +39,13 @@ public interface LibroService {
 
     /** Deshace el «Ya lo leí» del perfil activo y borra su evento LEIDO. */
     LibroResponse desmarcarLeido(Long id, Long idPerfil);
+
+    /**
+     * Guarda el orden real de los libros de un estante. Los que no están en la
+     * lista quedan sin lugar. No deja eventos ni cambia la versión de los libros.
+     * Devuelve los libros del estante en el orden en que se muestran.
+     */
+    List<LibroResponse> ordenarEstante(Long idUbicacion, OrdenEstanteRequest request);
 
     void deleteLibro(Long id, Long idPerfil);
 }

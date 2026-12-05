@@ -1,13 +1,18 @@
 package com.MiBiblioteca.biblioteca.service;
 
+import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -142,7 +147,7 @@ public class LibroServiceImpl implements LibroService {
         Ubicacion origen = libro.getUbicacion();
         if (origen.getIdUbicacion().equals(destino.getIdUbicacion())) return DtoMapper.toResponse(libro);
 
-        libro.setUbicacion(destino);
+        libro.cambiarDeEstante(destino);
         libroRepository.saveAndFlush(libro);
         eventos.nuevo(TipoEvento.MOVIDO, libro, actor, clave).origen(origen).destino(destino).guardar();
         return DtoMapper.toResponse(libro);
@@ -207,7 +212,7 @@ public class LibroServiceImpl implements LibroService {
         // Primero el leído: en el historial (lo más nuevo arriba) queda debajo de la devolución
         if (request.isTerminado()) anotarLectura(libro, loTenia, actor);
 
-        libro.setUbicacion(destino);
+        libro.cambiarDeEstante(destino);
         libro.setEstado(EstadoLibro.EN_ESTANTE);
         libro.setTenedor(null);
         libro.setFueraDesde(null);
@@ -255,6 +260,44 @@ public class LibroServiceImpl implements LibroService {
         usuarioRepository.marcarLeido(lector.getIdUsuario(), libro.getIdLibro());
         libro.getLectores().add(lector);
         eventos.nuevo(TipoEvento.LEIDO, libro, actor, null).tenedor(lector).guardar();
+    }
+
+    // ── Orden dentro del estante ─────────────────────────────────────────────
+    //
+    // Bloquea las filas de todos los libros del estante: una mudanza o una
+    // devolución simultánea espera, o ya terminó y el libro no está más acá.
+
+    /** Como se muestran: primero los que tienen lugar, en su orden; después el resto, por título. */
+    private static final Comparator<Libro> EN_EL_ESTANTE;
+    static {
+        Collator collator = Collator.getInstance(Locale.forLanguageTag("es"));
+        collator.setStrength(Collator.PRIMARY);
+        EN_EL_ESTANTE = Comparator.comparing(Libro::getPosicion, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Libro::getTitulo, collator)
+                .thenComparing(Libro::getIdLibro);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public List<LibroResponse> ordenarEstante(Long idUbicacion, OrdenEstanteRequest request) {
+        if (!ubicacionRepository.existsById(idUbicacion)) throw new NotFoundException("Estante no encontrado");
+        List<Long> orden = request.getLibros();
+        if (new HashSet<>(orden).size() != orden.size()) {
+            throw new InvalidRequestException(Map.of("libros", "Un libro aparece dos veces en el orden"));
+        }
+        Map<Long, Libro> delEstante = libroRepository.bloquearEstante(idUbicacion).stream()
+                .collect(Collectors.toMap(Libro::getIdLibro, Function.identity()));
+        List<Long> ajenos = orden.stream().filter(id -> !delEstante.containsKey(id)).toList();
+        if (!ajenos.isEmpty()) {
+            String cual = libroRepository.findAllById(ajenos).stream().findFirst()
+                    .map(l -> "«" + l.getTitulo() + "» pasó a " + lugar(l.getUbicacion()))
+                    .orElse("se borró uno de los libros");
+            throw new ConflictException("Mientras ordenabas, " + cual + ". Revisá el orden y volvé a guardar.");
+        }
+        delEstante.values().forEach(l -> l.setPosicion(null));
+        for (int i = 0; i < orden.size(); i++) delEstante.get(orden.get(i)).setPosicion(i + 1);
+        libroRepository.flush();
+        return delEstante.values().stream().sorted(EN_EL_ESTANTE).map(DtoMapper::toResponse).toList();
     }
 
     @Override
@@ -329,7 +372,7 @@ public class LibroServiceImpl implements LibroService {
 
         libro.setTitulo(Texto.limpiar(req.getTitulo()));
         libro.setPaginas(req.getPaginas());
-        libro.setUbicacion(ubicacion);
+        libro.cambiarDeEstante(ubicacion);
         libro.setAutores(autores);
         libro.setEditoriales(editoriales);
         libro.setGeneros(generos);

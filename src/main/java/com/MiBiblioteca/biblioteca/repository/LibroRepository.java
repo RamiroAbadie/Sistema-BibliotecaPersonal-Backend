@@ -38,6 +38,11 @@ public interface LibroRepository extends JpaRepository<Libro, Long> {
     @Query("select l from Libro l where l.idLibro = :idLibro")
     Optional<Libro> bloquear(Long idLibro);
 
+    /** Los libros de un estante (también los que están afuera), con sus filas bloqueadas: para ordenarlo. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from Libro l where l.ubicacion.idUbicacion = :idUbicacion")
+    List<Libro> bloquearEstante(Long idUbicacion);
+
     /** La tabla de leídos no está mapeada desde Libro: se limpia antes de borrar el libro. */
     @Modifying
     @Query(value = "delete from usuario_libro_leido where id_libro = :idLibro", nativeQuery = true)
