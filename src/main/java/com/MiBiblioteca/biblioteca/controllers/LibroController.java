@@ -13,6 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.MiBiblioteca.biblioteca.entity.AnalisisFoto;
 import com.MiBiblioteca.biblioteca.entity.dto.HistorialAnalisisResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse;
+import com.MiBiblioteca.biblioteca.entity.dto.FotoEncoladaResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.DevolucionLibroRequest;
 import com.MiBiblioteca.biblioteca.entity.dto.EventoResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.LibroRequest;
@@ -127,7 +128,39 @@ public class LibroController {
         return ResponseEntity.ok(analisisFotoService.analizar(foto, forzar));
     }
 
-    /** Historial de análisis, del más reciente al más viejo (sin las fotos), y cuántos siguen en curso. */
+    /**
+     * Suma una foto a la cola de análisis y responde enseguida (202): para
+     * cargar varios libros seguidos. El resultado aparece en el historial.
+     */
+    @PostMapping(path = "/analisis-foto/cola", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<FotoEncoladaResponse> encolarFoto(@RequestPart("foto") MultipartFile foto) {
+        return ResponseEntity.accepted().body(analisisFotoService.encolar(foto));
+    }
+
+    @PostMapping("/analisis-foto/fallidos/{id}/reintentar")
+    public ResponseEntity<FotoEncoladaResponse> reintentarFallido(@PathVariable String id) {
+        return ResponseEntity.accepted().body(analisisFotoService.reintentarFallido(id));
+    }
+
+    @GetMapping("/analisis-foto/fallidos/{id}/foto")
+    public ResponseEntity<byte[]> fotoFallida(@PathVariable String id) {
+        AnalisisFotoService.Fallido f = analisisFotoService.fallido(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(f.mime()))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePrivate())
+                .body(f.foto());
+    }
+
+    @DeleteMapping("/analisis-foto/fallidos/{id}")
+    public ResponseEntity<Void> descartarFallido(@PathVariable String id) {
+        analisisFotoService.descartarFallido(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Historial de análisis (sin las fotos): primero los pendientes de cargar,
+     * cuántos siguen en curso o en la cola, y los que fallaron.
+     */
     @GetMapping("/analisis-foto")
     public HistorialAnalisisResponse analisisRecientes() {
         return analisisFotoService.recientes();

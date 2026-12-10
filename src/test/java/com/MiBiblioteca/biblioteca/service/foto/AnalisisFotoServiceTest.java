@@ -25,7 +25,7 @@ class AnalisisFotoServiceTest {
         OpenAiLibroExtractor extractor = mock(OpenAiLibroExtractor.class);
         AnalisisFotoService service = new AnalisisFotoService(
                 new OpenAiProperties("", "modelo", "http://x", "high", Duration.ofSeconds(5), true, 6),
-                new FotoProperties(DataSize.ofMegabytes(8), 10), extractor,
+                new FotoProperties(DataSize.ofMegabytes(8), 10, 4, Duration.ofSeconds(15)), extractor,
                 mock(AutorRepository.class), mock(EditorialRepository.class), mock(GeneroRepository.class),
                 mock(PaisRepository.class), mock(HistorialAnalisisFoto.class));
 

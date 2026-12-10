@@ -36,7 +36,8 @@ public class HistorialAnalisisFoto {
 
     public record Guardado(Long id, DatosFoto datos) { }
 
-    public record Item(Long id, DatosFoto datos, Instant usado) { }
+    /** {@code idLibro}: el libro que se guardó a partir de este análisis (null = pendiente). */
+    public record Item(Long id, DatosFoto datos, Instant usado, Long idLibro) { }
 
     public boolean habilitado() {
         return props.historial() > 0;
@@ -59,12 +60,16 @@ public class HistorialAnalisisFoto {
         return repository.findById(id);
     }
 
-    /** Del más reciente al más viejo. Una entrada ilegible (p. ej. de otra versión) se omite. */
+    /**
+     * Primero los pendientes de cargar, en el orden en que llegaron las fotos;
+     * después los ya cargados, del más reciente al más viejo. Una entrada
+     * ilegible (p. ej. de otra versión) se omite.
+     */
     @Transactional(readOnly = true)
     public List<Item> listar() {
         List<Item> out = new ArrayList<>();
-        for (AnalisisFotoRepository.Resumen r : repository.findAllByOrderByUsadoDescIdAnalisisFotoDesc()) {
-            leer(r.getDatos()).ifPresent(d -> out.add(new Item(r.getIdAnalisisFoto(), d, r.getUsado())));
+        for (AnalisisFotoRepository.Resumen r : repository.listarPendientesPrimero()) {
+            leer(r.getDatos()).ifPresent(d -> out.add(new Item(r.getIdAnalisisFoto(), d, r.getUsado(), r.getIdLibro())));
         }
         return out;
     }
@@ -72,9 +77,11 @@ public class HistorialAnalisisFoto {
     /**
      * Guarda (o reemplaza, si la misma foto se volvió a analizar a propósito)
      * y poda el historial. Devuelve el ID, o null si está deshabilitado.
+     * {@code recibida}: cuándo llegó la foto (con varias a la vez terminan en
+     * cualquier orden, pero la cola se muestra en el orden en que se subieron).
      */
     @Transactional
-    public Long guardar(String hash, byte[] foto, String mime, DatosFoto datos, String modelo) {
+    public Long guardar(String hash, byte[] foto, String mime, DatosFoto datos, String modelo, Instant recibida) {
         if (!habilitado()) return null;
         Instant ahora = Instant.now();
         AnalisisFoto a = repository.findByHashFoto(hash).orElseGet(() -> {
@@ -82,7 +89,7 @@ public class HistorialAnalisisFoto {
             n.setHashFoto(hash);
             n.setFoto(foto);
             n.setMime(mime);
-            n.setCreado(ahora);
+            n.setCreado(recibida);
             return n;
         });
         a.setDatos(escribir(datos));
@@ -93,6 +100,12 @@ public class HistorialAnalisisFoto {
         return id;
     }
 
+    /** Registra que con este análisis se guardó un libro (deja de estar pendiente). Si ya no está, no hace nada. */
+    @Transactional
+    public void marcarCargado(Long id, Long idLibro) {
+        repository.marcarCargado(id, idLibro);
+    }
+
     @Transactional
     public boolean borrar(Long id) {
         if (!repository.existsById(id)) return false;
@@ -100,8 +113,9 @@ public class HistorialAnalisisFoto {
         return true;
     }
 
+    /** Se borran primero los ya cargados: un pendiente se pagó y todavía no se usó. */
     private void podar() {
-        List<Long> ids = repository.idsDelMasRecienteAlMasViejo();
+        List<Long> ids = repository.idsEnOrdenDeConservacion();
         if (ids.size() > props.historial()) {
             repository.deleteAllByIdInBatch(ids.subList(props.historial(), ids.size()));
         }

@@ -42,6 +42,9 @@ public abstract class IntegrationTestBase {
         r.add("openai.timeout", () -> "2s");
         r.add("app.foto.max-size", () -> "1MB");
         r.add("spring.servlet.multipart.max-file-size", () -> "2MB");
+        r.add("app.foto.historial", () -> "10");
+        r.add("app.foto.simultaneos", () -> "2");
+        r.add("app.foto.espera-reintento", () -> "200ms");
     }
 
     @Autowired protected MockMvc mvc;

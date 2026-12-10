@@ -3,6 +3,8 @@ package com.MiBiblioteca.biblioteca.support;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -23,6 +25,11 @@ public final class FakeOpenAiServer {
     private volatile int status = 200;
     private volatile String respuesta = "{}";
     private volatile long demoraMs = 0;
+    /** Respuestas para las próximas llamadas, antes de volver a la fija. */
+    private final Queue<int[]> proximosStatus = new ConcurrentLinkedQueue<>();
+    private final Queue<String> proximasRespuestas = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger simultaneas = new AtomicInteger();
+    private final AtomicInteger maxSimultaneas = new AtomicInteger();
 
     public FakeOpenAiServer() {
         try {
@@ -32,6 +39,7 @@ public final class FakeOpenAiServer {
         }
         server.createContext("/v1/responses", ex -> {
             llamadas.incrementAndGet();
+            maxSimultaneas.accumulateAndGet(simultaneas.incrementAndGet(), Math::max);
             ultimoAuth.set(ex.getRequestHeaders().getFirst("Authorization"));
             ultimoContentLength.set(ex.getRequestHeaders().getFirst("Content-Length"));
             ultimoBody.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -40,9 +48,16 @@ public final class FakeOpenAiServer {
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
-            byte[] bytes = respuesta.getBytes(StandardCharsets.UTF_8);
+            int[] st;
+            String cuerpo;
+            synchronized (proximosStatus) {
+                st = proximosStatus.poll();
+                cuerpo = st == null ? respuesta : proximasRespuestas.poll();
+            }
+            byte[] bytes = cuerpo.getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
-            ex.sendResponseHeaders(status, bytes.length);
+            simultaneas.decrementAndGet();
+            ex.sendResponseHeaders(st == null ? status : st[0], bytes.length);
             ex.getResponseBody().write(bytes);
             ex.close();
         });
@@ -58,6 +73,14 @@ public final class FakeOpenAiServer {
         this.status = status;
         this.respuesta = json;
         this.demoraMs = 0;
+    }
+
+    /** La próxima llamada responde esto; después vuelve a la respuesta fija. */
+    public void responderUnaVez(int status, String json) {
+        synchronized (proximosStatus) {
+            proximosStatus.add(new int[]{status});
+            proximasRespuestas.add(json);
+        }
     }
 
     public void demorar(long ms) {
@@ -83,12 +106,19 @@ public final class FakeOpenAiServer {
 
     public void reiniciar() {
         llamadas.set(0);
+        maxSimultaneas.set(0);
+        synchronized (proximosStatus) {
+            proximosStatus.clear();
+            proximasRespuestas.clear();
+        }
         ultimoBody.set(null);
         ultimoAuth.set(null);
         responder(200, "{}");
     }
 
     public int llamadas() { return llamadas.get(); }
+    /** Cuántas llamadas llegó a atender a la vez. */
+    public int maxSimultaneas() { return maxSimultaneas.get(); }
     public String ultimoBody() { return ultimoBody.get(); }
     public String ultimoAuth() { return ultimoAuth.get(); }
     public String ultimoContentLength() { return ultimoContentLength.get(); }

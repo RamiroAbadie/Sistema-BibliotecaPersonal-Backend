@@ -43,4 +43,8 @@ public class AnalisisFoto {
 
     @Column(nullable = false, columnDefinition = "datetime(6)")
     private Instant usado;
+
+    /** El libro que se guardó a partir de este análisis (null = pendiente de cargar). Ver V13. */
+    @Column(name = "id_libro")
+    private Long idLibro;
 }

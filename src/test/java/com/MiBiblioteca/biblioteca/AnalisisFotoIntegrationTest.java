@@ -5,19 +5,25 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.ResultActions;
 
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse;
 import com.MiBiblioteca.biblioteca.service.foto.AnalisisFotoService;
@@ -33,8 +39,13 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
     @Autowired AnalisisFotoService analisisFotoService;
 
     @BeforeEach
-    void reiniciar() {
+    void reiniciar() throws Exception {
         OPENAI.reiniciar();
+        // Las fotos fallidas viven en memoria del servidor: no pasan de un test a otro
+        JsonNode previos = json.readTree(mvc.perform(get("/api/libros/analisis-foto")).andReturn().getResponse().getContentAsString());
+        for (JsonNode f : previos.path("fallidos")) {
+            mvc.perform(delete("/api/libros/analisis-foto/fallidos/" + f.get("id").asText()));
+        }
         // Todos los tests mandan la misma foto: sin esto se reutilizaría el análisis anterior
         jdbc.update("delete from analisis_foto");
         if (jdbc.queryForObject("select count(*) from pais where nombre = 'Colombia Test'", Long.class) > 0) return;
@@ -355,6 +366,198 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
         mvc.perform(get("/api/libros/analisis-foto"))
                 .andExpect(jsonPath("$.enCurso").value(0))
                 .andExpect(jsonPath("$.analisis[0].titulo").value("Rayuela"));
+    }
+
+    // ── Cola: varias fotos a la vez ──────────────────────────────────────────
+
+    private static final String SIN_LIBRO = "{\"esLibro\":false,\"titulo\":null,\"autores\":[],\"editoriales\":[],"
+            + "\"paginas\":null,\"paginasFuente\":null,\"generos\":[],\"observaciones\":null}";
+
+    /** Lo que quede en la cola de un test no se mezcla con el siguiente. */
+    @AfterEach
+    void vaciarLaCola() throws Exception {
+        esperarQueTermine();
+    }
+
+    @Test
+    void variasFotosSeAnalizanEnParaleloYQuedanPendientesEnElOrdenEnQueLlegaron() throws Exception {
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        OPENAI.demorar(1500);
+        for (int i = 0; i < 4; i++) {
+            encolar(jpegDistinto(i))
+                    .andExpect(status().isAccepted())
+                    .andExpect(jsonPath("$.estado").value("EN_COLA"));
+        }
+        // Responde sin esperar a la IA: las cuatro siguen en curso
+        mvc.perform(get("/api/libros/analisis-foto")).andExpect(jsonPath("$.enCurso").value(4));
+
+        JsonNode lista = esperarQueTermine();
+        assertThat(OPENAI.llamadas()).isEqualTo(4);
+        assertThat(OPENAI.maxSimultaneas()).isEqualTo(2); // app.foto.simultaneos de los tests
+        assertThat(lista.get("fallidos")).isEmpty();
+        assertThat(lista.get("analisis")).hasSize(4);
+        // Pendientes en el orden de subida, aunque terminen en cualquier orden
+        for (int i = 0; i < 4; i++) {
+            assertThat(lista.at("/analisis/" + i + "/libroId").isNull()).isTrue();
+            mvc.perform(get("/api/libros/analisis-foto/" + lista.at("/analisis/" + i + "/id").asLong() + "/foto"))
+                    .andExpect(content().bytes(jpegDistinto(i)));
+        }
+        // Cada foto es la misma consulta que una foto sola: una imagen por pedido
+        assertThat(json.readTree(OPENAI.ultimoBody()).at("/input/0/content")).hasSize(2);
+    }
+
+    @Test
+    void laMismaFotoNoSeEncolaNiSePagaDosVeces() throws Exception {
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        OPENAI.demorar(800);
+        encolar(JPEG).andExpect(jsonPath("$.estado").value("EN_COLA"));
+        encolar(JPEG).andExpect(status().isAccepted()).andExpect(jsonPath("$.estado").value("EN_CURSO"));
+        // Analizarla de a una mientras está en la cola espera ese mismo resultado
+        assertThat(analizar(JPEG, "").get("titulo").asText()).isEqualTo("Rayuela");
+
+        long id = esperarQueTermine().at("/analisis/0/id").asLong();
+        encolar(JPEG)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.estado").value("YA_ANALIZADA"))
+                .andExpect(jsonPath("$.analisisId").value(id));
+        assertThat(OPENAI.llamadas()).isEqualTo(1);
+    }
+
+    @Test
+    void unaFotoQueFallaQuedaParaReintentarODescartar() throws Exception {
+        OPENAI.responderSalida(SIN_LIBRO);
+        encolar(JPEG).andExpect(status().isAccepted());
+        JsonNode lista = esperarQueTermine();
+        assertThat(lista.get("analisis")).isEmpty();
+        assertThat(lista.at("/fallidos/0/code").asText()).isEqualTo("FOTO_SIN_LIBRO");
+        assertThat(lista.at("/fallidos/0/message").asText()).startsWith("No encontramos un libro");
+        assertThat(lista.at("/fallidos/0/fecha").asText()).isNotEmpty();
+        String id = lista.at("/fallidos/0/id").asText();
+        mvc.perform(get("/api/libros/analisis-foto/fallidos/" + id + "/foto"))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(JPEG));
+
+        // Reintentar usa la foto que ya tiene el servidor
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        mvc.perform(post("/api/libros/analisis-foto/fallidos/" + id + "/reintentar"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.estado").value("EN_COLA"));
+        lista = esperarQueTermine();
+        assertThat(lista.get("fallidos")).isEmpty();
+        assertThat(lista.at("/analisis/0/titulo").asText()).isEqualTo("Rayuela");
+        mvc.perform(get("/api/libros/analisis-foto/fallidos/" + id + "/foto")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/libros/analisis-foto/fallidos/" + id + "/reintentar")).andExpect(status().isNotFound());
+
+        OPENAI.responderSalida(SIN_LIBRO);
+        encolar(jpegDistinto(7));
+        String otro = esperarQueTermine().at("/fallidos/0/id").asText();
+        mvc.perform(delete("/api/libros/analisis-foto/fallidos/" + otro)).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/libros/analisis-foto/fallidos/" + otro)).andExpect(status().isNotFound());
+        assertThat(esperarQueTermine().get("fallidos")).isEmpty();
+    }
+
+    @Test
+    void siOpenAiEstaSaturadoLaColaReintentaSola() throws Exception {
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        OPENAI.responderUnaVez(429, "{\"error\":{\"code\":\"rate_limit_exceeded\"}}");
+        OPENAI.responderUnaVez(500, "{}");
+        encolar(JPEG).andExpect(status().isAccepted());
+        JsonNode lista = esperarQueTermine();
+        assertThat(OPENAI.llamadas()).isEqualTo(3);
+        assertThat(lista.get("fallidos")).isEmpty();
+        assertThat(lista.at("/analisis/0/titulo").asText()).isEqualTo("Rayuela");
+
+        // Sin saldo no se arregla esperando: queda como fallida enseguida
+        OPENAI.reiniciar();
+        OPENAI.responder(429, "{\"error\":{\"code\":\"insufficient_quota\"}}");
+        encolar(jpegDistinto(1));
+        lista = esperarQueTermine();
+        assertThat(OPENAI.llamadas()).isEqualTo(1);
+        assertThat(lista.at("/fallidos/0/code").asText()).isEqualTo("IA_LIMITE");
+
+        // Un tiempo agotado tampoco se reintenta solo (OpenAI pudo haberlo cobrado)
+        OPENAI.reiniciar();
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        OPENAI.demorar(3000); // timeout de prueba: 2s
+        encolar(jpegDistinto(2));
+        lista = esperarQueTermine();
+        assertThat(OPENAI.llamadas()).isEqualTo(1);
+        assertThat(lista.get("fallidos").toString()).contains("IA_TIEMPO_AGOTADO");
+    }
+
+    @Test
+    void laColaNoAceptaMasFotosDeLasQueEntranEnElHistorial() throws Exception {
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        OPENAI.demorar(500);
+        for (int i = 0; i < 10; i++) { // app.foto.historial de los tests
+            encolar(jpegDistinto(i)).andExpect(status().isAccepted());
+        }
+        encolar(jpegDistinto(10))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("COLA_LLENA"));
+        assertThat(esperarQueTermine().get("analisis")).hasSize(10);
+    }
+
+    @Test
+    void alGuardarElLibroElAnalisisDejaDeEstarPendiente() throws Exception {
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        long a = analizar(jpegDistinto(1), "").get("analisisId").asLong();
+        long b = analizar(jpegDistinto(2), "").get("analisisId").asLong();
+        long perfil = crearPerfil("Perfil " + UUID.randomUUID());
+        long estante = json.readTree(mvc.perform(post("/api/bibliotecas").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"Cola " + UUID.randomUUID() + "\",\"cantidadEstantes\":1}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .at("/estantes/0/idUbicacion").asLong();
+
+        long libroA = crearLibro(perfil, estante, a);
+        JsonNode lista = json.readTree(mvc.perform(get("/api/libros/analisis-foto")).andReturn().getResponse().getContentAsString());
+        // Los pendientes primero; el ya cargado después, con su libro
+        assertThat(lista.at("/analisis/0/id").asLong()).isEqualTo(b);
+        assertThat(lista.at("/analisis/0/libroId").isNull()).isTrue();
+        assertThat(lista.at("/analisis/1/id").asLong()).isEqualTo(a);
+        assertThat(lista.at("/analisis/1/libroId").asLong()).isEqualTo(libroA);
+
+        // Si el libro se borra, el análisis vuelve a quedar pendiente
+        long libroB = crearLibro(perfil, estante, b);
+        mvc.perform(delete("/api/libros/" + libroB).header(PERFIL, perfil)).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("select id_libro from analisis_foto where id_analisis_foto = ?", Long.class, b)).isNull();
+
+        // Al podar el historial se van primero los ya cargados (b es el más viejo de los pendientes)
+        for (int i = 3; i < 12; i++) analizar(jpegDistinto(i), "");
+        assertThat(contar("analisis_foto")).isEqualTo(10);
+        mvc.perform(get("/api/libros/analisis-foto/" + a)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/libros/analisis-foto/" + b)).andExpect(status().isOk());
+    }
+
+    private long crearLibro(long perfil, long estante, long analisisFotoId) throws Exception {
+        Map<String, Object> body = new HashMap<>();
+        body.put("titulo", "Desde la cola " + UUID.randomUUID());
+        body.put("paginas", 100);
+        body.put("ubicacionId", estante);
+        body.put("autores", List.of(Map.of("nombre", "Autora de la Cola", "sexo", "F", "paisNombre", "Argentina")));
+        body.put("generos", List.of(Map.of("descripcion", "Novela")));
+        body.put("editoriales", List.of(Map.of("nombre", "Editorial de la Cola", "paisNombre", "Argentina")));
+        body.put("analisisFotoId", analisisFotoId);
+        return json.readTree(mvc.perform(post("/api/libros").header(PERFIL, perfil)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .get("idLibro").asLong();
+    }
+
+    private ResultActions encolar(byte[] datos) throws Exception {
+        return mvc.perform(multipart("/api/libros/analisis-foto/cola").file(foto(datos, "image/jpeg")));
+    }
+
+    /** Espera a que la cola se vacíe (como el navegador, consultando la lista) y devuelve la lista. */
+    private JsonNode esperarQueTermine() throws Exception {
+        long limite = System.currentTimeMillis() + 20_000;
+        while (true) {
+            JsonNode lista = json.readTree(mvc.perform(get("/api/libros/analisis-foto"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            if (lista.get("enCurso").asInt() == 0) return lista;
+            assertThat(System.currentTimeMillis()).as("la cola no terminó a tiempo").isLessThan(limite);
+            Thread.sleep(100);
+        }
     }
 
     private JsonNode analizar(byte[] datos, String query) throws Exception {

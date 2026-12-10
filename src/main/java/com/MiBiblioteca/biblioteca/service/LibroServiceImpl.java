@@ -34,6 +34,8 @@ import com.MiBiblioteca.biblioteca.service.interfaces.PerfilService;
 import com.MiBiblioteca.biblioteca.service.mapper.DtoMapper;
 import com.MiBiblioteca.biblioteca.service.mapper.Texto;
 
+import com.MiBiblioteca.biblioteca.service.foto.HistorialAnalisisFoto;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -51,6 +53,7 @@ public class LibroServiceImpl implements LibroService {
     private final PerfilService perfilService;
     private final RegistroEventos eventos;
     private final TransactionTemplate transactionTemplate;
+    private final HistorialAnalisisFoto historialAnalisisFoto;
 
     @Override
     @Transactional(readOnly = true)
@@ -85,6 +88,9 @@ public class LibroServiceImpl implements LibroService {
                 aplicar(libro, request);
                 libroRepository.saveAndFlush(libro);
                 eventos.nuevo(TipoEvento.AGREGADO, libro, actor, null).destino(libro.getUbicacion()).guardar();
+                if (request.getAnalisisFotoId() != null) {
+                    historialAnalisisFoto.marcarCargado(request.getAnalisisFotoId(), libro.getIdLibro());
+                }
                 return DtoMapper.toResponse(libro);
             });
         } catch (DataIntegrityViolationException ex) {

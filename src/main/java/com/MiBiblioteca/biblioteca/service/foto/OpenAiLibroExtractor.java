@@ -355,15 +355,18 @@ public class OpenAiLibroExtractor {
                     "El modelo configurado en OPENAI_MODEL no existe o no está disponible para esta clave.");
         }
         if (s == 429) {
+            // Sin saldo no se arregla esperando; el límite por minuto sí
             return new AnalisisFotoException(HttpStatus.SERVICE_UNAVAILABLE, "IA_LIMITE",
-                    "OpenAI está limitando las solicitudes o la cuenta no tiene saldo. Probá en unos minutos o cargá el libro manualmente.");
+                    "OpenAI está limitando las solicitudes o la cuenta no tiene saldo. Probá en unos minutos o cargá el libro manualmente.",
+                    !"insufficient_quota".equals(codigo));
         }
         if (s == 400 && ("invalid_image".equals(codigo) || "image_parse_error".equals(codigo))) {
             return new AnalisisFotoException(HttpStatus.UNPROCESSABLE_ENTITY, "FOTO_INVALIDA",
                     "OpenAI no pudo leer la imagen. Probá con otra foto.");
         }
         return new AnalisisFotoException(HttpStatus.BAD_GATEWAY, "IA_ERROR",
-                "OpenAI no pudo procesar la foto en este momento. Probá de nuevo o cargá el libro manualmente.");
+                "OpenAI no pudo procesar la foto en este momento. Probá de nuevo o cargá el libro manualmente.",
+                s >= 500);
     }
 
     private AnalisisFotoException traducirErrorDeRed(ResourceAccessException ex) {
@@ -372,7 +375,8 @@ public class OpenAiLibroExtractor {
                 || causa instanceof UnknownHostException) {
             log.warn("No se pudo conectar con OpenAI: {}", causa.getClass().getSimpleName());
             return new AnalisisFotoException(HttpStatus.SERVICE_UNAVAILABLE, "IA_SIN_CONEXION",
-                    "El servidor no pudo conectarse con OpenAI. Revisá su conexión a internet; la carga manual sigue disponible.");
+                    "El servidor no pudo conectarse con OpenAI. Revisá su conexión a internet; la carga manual sigue disponible.",
+                    true);
         }
         if (causa instanceof HttpTimeoutException || causa instanceof SocketTimeoutException) {
             log.warn("OpenAI no respondió a tiempo");

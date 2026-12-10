@@ -3,15 +3,26 @@ package com.MiBiblioteca.biblioteca.service.foto;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,8 +39,11 @@ import com.MiBiblioteca.biblioteca.entity.Autor;
 import com.MiBiblioteca.biblioteca.entity.Editorial;
 import com.MiBiblioteca.biblioteca.entity.Genero;
 import com.MiBiblioteca.biblioteca.entity.Pais;
+import com.MiBiblioteca.biblioteca.entity.dto.AnalisisFallidoResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.AnalisisRecienteResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse;
+import com.MiBiblioteca.biblioteca.entity.dto.FotoEncoladaResponse;
+import com.MiBiblioteca.biblioteca.entity.dto.FotoEncoladaResponse.Estado;
 import com.MiBiblioteca.biblioteca.entity.dto.HistorialAnalisisResponse;
 import com.MiBiblioteca.biblioteca.entity.dto.BorradorLibroResponse.Coincidencia;
 import com.MiBiblioteca.biblioteca.exceptions.AnalisisFotoException;
@@ -43,6 +57,7 @@ import com.MiBiblioteca.biblioteca.service.foto.OpenAiLibroExtractor.AutorFoto;
 import com.MiBiblioteca.biblioteca.service.foto.OpenAiLibroExtractor.DatosFoto;
 import com.MiBiblioteca.biblioteca.service.foto.OpenAiLibroExtractor.FuentePaginas;
 
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -52,6 +67,13 @@ import lombok.RequiredArgsConstructor;
  * dos veces el mismo análisis.
  * Sin @Transactional a propósito: no se retiene una conexión a la base
  * mientras se espera a OpenAI.
+ *
+ * Varias fotos a la vez: {@link #encolar} responde enseguida y la foto se
+ * analiza en segundo plano, hasta {@code app.foto.simultaneos} a la vez. Cada
+ * una es la misma consulta que una foto sola (misma calidad); el resultado
+ * queda en el historial, que funciona como la cola de libros por revisar.
+ * Las que fallan quedan en memoria para reintentarlas o descartarlas (se
+ * pierden si el servidor se reinicia, igual que las que esperaban su turno).
  */
 @Service
 @RequiredArgsConstructor
@@ -68,8 +90,21 @@ public class AnalisisFotoService {
     private final PaisRepository paisRepository;
     private final HistorialAnalisisFoto historial;
 
-    /** hash de la foto → análisis que se está haciendo ahora. */
+    /** Tope de lo que ocupan en memoria las fotos esperando su turno. */
+    static final long MAX_BYTES_EN_COLA = 200L * 1024 * 1024;
+
+    /** hash de la foto → análisis que se está haciendo ahora o espera en la cola. */
     private final ConcurrentMap<String, CompletableFuture<Guardado>> analisisEnCurso = new ConcurrentHashMap<>();
+    private final AtomicLong bytesEnCola = new AtomicLong();
+
+    /** Fotos de la cola que fallaron, por id (las más viejas primero). */
+    private final Map<String, Fallido> fallidos = new LinkedHashMap<>();
+
+    private volatile ThreadPoolExecutor cola;
+
+    /** Una foto de la cola que no se pudo analizar: se guarda para reintentarla sin volver a subirla. */
+    public record Fallido(String id, String hash, byte[] foto, String mime, Instant recibida, String code,
+                          String message, Instant fecha) { }
 
     public boolean disponible() {
         return openAi.configurado();
@@ -81,11 +116,7 @@ public class AnalisisFotoService {
      * Con {@code forzar} se analiza de nuevo igual (y se reemplaza la guardada).
      */
     public BorradorLibroResponse analizar(MultipartFile foto, boolean forzar) {
-        if (!openAi.configurado()) {
-            throw new AnalisisFotoException(HttpStatus.SERVICE_UNAVAILABLE, "IA_NO_CONFIGURADA",
-                    "La carga por foto no está configurada en el servidor (faltan OPENAI_API_KEY u OPENAI_MODEL). "
-                            + "Podés cargar el libro manualmente.");
-        }
+        requerirConfigurado();
         byte[] bytes = leer(foto);
         String mime = FotoValidator.validar(bytes, fotoProps.maxSize().toBytes());
         String hash = sha256(bytes);
@@ -101,6 +132,62 @@ public class AnalisisFotoService {
         return armarBorrador(g.datos(), g.id(), false);
     }
 
+    /**
+     * Suma la foto a la cola y responde enseguida: el análisis sigue en el
+     * servidor aunque se cierre el navegador. La misma foto (mismos bytes) no se
+     * paga dos veces: si ya está en el historial o en la cola, no se agrega.
+     */
+    public FotoEncoladaResponse encolar(MultipartFile foto) {
+        requerirConfigurado();
+        if (!historial.habilitado()) {
+            throw new AnalisisFotoException(HttpStatus.CONFLICT, "COLA_SIN_HISTORIAL",
+                    "Para analizar varias fotos a la vez hace falta el historial de análisis (FOTO_HISTORIAL mayor a 0). "
+                            + "Analizá las fotos de a una.");
+        }
+        byte[] bytes = leer(foto);
+        String mime = FotoValidator.validar(bytes, fotoProps.maxSize().toBytes());
+        String hash = sha256(bytes);
+
+        Optional<Guardado> previo = buscarEnHistorial(hash);
+        if (previo.isPresent()) {
+            quitarFallidos(hash);
+            return new FotoEncoladaResponse(Estado.YA_ANALIZADA, previo.get().id());
+        }
+        return new FotoEncoladaResponse(lanzar(hash, bytes, mime, Instant.now()) ? Estado.EN_COLA : Estado.EN_CURSO, null);
+    }
+
+    /** Vuelve a poner en la cola una foto que falló (sin subirla de nuevo). */
+    public FotoEncoladaResponse reintentarFallido(String id) {
+        requerirConfigurado();
+        Fallido f;
+        synchronized (fallidos) {
+            f = fallidos.get(id);
+        }
+        if (f == null) throw fallidoNoEncontrado();
+        boolean nuevo = lanzar(f.hash(), f.foto(), f.mime(), f.recibida());
+        return new FotoEncoladaResponse(nuevo ? Estado.EN_COLA : Estado.EN_CURSO, null);
+    }
+
+    public Fallido fallido(String id) {
+        synchronized (fallidos) {
+            Fallido f = fallidos.get(id);
+            if (f == null) throw fallidoNoEncontrado();
+            return f;
+        }
+    }
+
+    public void descartarFallido(String id) {
+        synchronized (fallidos) {
+            if (fallidos.remove(id) == null) throw fallidoNoEncontrado();
+        }
+    }
+
+    @PreDestroy
+    void detener() {
+        ThreadPoolExecutor c = cola;
+        if (c != null) c.shutdownNow();
+    }
+
     /** Retoma un análisis del historial sin llamar a la IA. */
     public BorradorLibroResponse retomar(Long id) {
         Guardado g = historial.buscarPorId(id).orElseThrow(() -> noEncontrado());
@@ -110,12 +197,20 @@ public class AnalisisFotoService {
     public HistorialAnalisisResponse recientes() {
         // Se cuenta antes de listar: un análisis que termina en el medio aparece en la lista
         // (se guarda antes de dejar de estar en curso) y como mucho provoca una consulta más
+        // Lo mismo con los fallidos: se registran antes de dejar de estar en curso
         int enCurso = analisisEnCurso.size();
+        List<AnalisisFallidoResponse> conError;
+        synchronized (fallidos) {
+            conError = fallidos.values().stream()
+                    .map(f -> new AnalisisFallidoResponse(f.id(), f.code(), f.message(), f.fecha()))
+                    .toList();
+        }
         List<AnalisisRecienteResponse> lista = historial.listar().stream()
                 .map(i -> new AnalisisRecienteResponse(i.id(), i.datos().titulo(),
-                        i.datos().autores().stream().map(AutorFoto::nombre).toList(), i.datos().sinAutor(), i.usado()))
+                        i.datos().autores().stream().map(AutorFoto::nombre).toList(), i.datos().sinAutor(), i.usado(),
+                        i.idLibro()))
                 .toList();
-        return new HistorialAnalisisResponse(enCurso, lista);
+        return new HistorialAnalisisResponse(enCurso, lista, conError);
     }
 
     public AnalisisFoto foto(Long id) {
@@ -144,7 +239,7 @@ public class AnalisisFotoService {
             }
         }
         try {
-            Guardado g = consultarIa(hash, bytes, mime);
+            Guardado g = consultarIa(hash, bytes, mime, Instant.now());
             nuevo.complete(g);
             return g;
         } catch (RuntimeException ex) {
@@ -155,7 +250,123 @@ public class AnalisisFotoService {
         }
     }
 
-    private Guardado consultarIa(String hash, byte[] bytes, String mime) {
+    // ── Cola ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Pone la foto en la cola, salvo que ya esté en curso (devuelve false).
+     * Con la cola llena (tantas fotos como entran en el historial, o demasiados
+     * bytes esperando) se rechaza: si no, las primeras se podarían del
+     * historial antes de revisarlas.
+     */
+    private boolean lanzar(String hash, byte[] bytes, String mime, Instant recibida) {
+        if (analisisEnCurso.containsKey(hash)) return false;
+        if (analisisEnCurso.size() >= Math.max(1, fotoProps.historial())
+                || bytesEnCola.get() + bytes.length > MAX_BYTES_EN_COLA) {
+            throw new AnalisisFotoException(HttpStatus.TOO_MANY_REQUESTS, "COLA_LLENA",
+                    "Ya hay " + analisisEnCurso.size() + " fotos analizándose. Esperá a que terminen algunas y subí el resto.");
+        }
+        CompletableFuture<Guardado> nuevo = new CompletableFuture<>();
+        if (analisisEnCurso.putIfAbsent(hash, nuevo) != null) return false;
+        quitarFallidos(hash);
+        bytesEnCola.addAndGet(bytes.length);
+        try {
+            ejecutor().execute(() -> procesarEnCola(hash, bytes, mime, recibida, nuevo));
+        } catch (RejectedExecutionException ex) {
+            bytesEnCola.addAndGet(-bytes.length);
+            analisisEnCurso.remove(hash, nuevo);
+            throw new AnalisisFotoException(HttpStatus.SERVICE_UNAVAILABLE, "IA_ERROR",
+                    "El servidor se está reiniciando. Probá de nuevo en un momento.");
+        }
+        return true;
+    }
+
+    private void procesarEnCola(String hash, byte[] bytes, String mime, Instant recibida,
+                                CompletableFuture<Guardado> nuevo) {
+        try {
+            Guardado g = consultarConReintentos(hash, bytes, mime, recibida);
+            nuevo.complete(g);
+        } catch (AnalisisFotoException ex) {
+            registrarFallido(hash, bytes, mime, recibida, ex.getCode(), ex.getMessage());
+            nuevo.completeExceptionally(ex);
+        } catch (RuntimeException ex) {
+            log.warn("Falló el análisis de una foto de la cola: {}", ex.getClass().getSimpleName());
+            registrarFallido(hash, bytes, mime, recibida, "IA_ERROR",
+                    "No se pudo analizar esta foto. Reintentá o cargá el libro manualmente.");
+            nuevo.completeExceptionally(ex);
+        } finally {
+            bytesEnCola.addAndGet(-bytes.length);
+            analisisEnCurso.remove(hash, nuevo);
+        }
+    }
+
+    /**
+     * Si OpenAI está saturado (típico con varias fotos a la vez: límite de
+     * solicitudes por minuto) o sin conexión, el pedido no se procesó: se
+     * espera y se reintenta solo, dos veces. Un tiempo agotado no se reintenta
+     * solo porque OpenAI pudo haberlo cobrado.
+     */
+    private Guardado consultarConReintentos(String hash, byte[] bytes, String mime, Instant recibida) {
+        Duration espera = fotoProps.esperaReintento();
+        for (int intento = 0; ; intento++) {
+            try {
+                return consultarIa(hash, bytes, mime, recibida);
+            } catch (AnalisisFotoException ex) {
+                if (!ex.isTransitorio() || intento == 2) throw ex;
+                log.info("OpenAI no pudo atender una foto de la cola ({}): se reintenta en {} ms",
+                        ex.getCode(), espera.toMillis());
+                try {
+                    Thread.sleep(espera.toMillis());
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ex;
+                }
+                espera = espera.multipliedBy(3);
+            }
+        }
+    }
+
+    private void registrarFallido(String hash, byte[] bytes, String mime, Instant recibida, String code, String message) {
+        synchronized (fallidos) {
+            fallidos.values().removeIf(f -> f.hash().equals(hash));
+            String id = UUID.randomUUID().toString();
+            fallidos.put(id, new Fallido(id, hash, bytes, mime, recibida, code, message, Instant.now()));
+            // Acotado como el historial: no se acumulan fotos en memoria para siempre
+            while (fallidos.size() > Math.max(1, fotoProps.historial())) {
+                fallidos.remove(fallidos.keySet().iterator().next());
+            }
+        }
+    }
+
+    private void quitarFallidos(String hash) {
+        synchronized (fallidos) {
+            fallidos.values().removeIf(f -> f.hash().equals(hash));
+        }
+    }
+
+    private ThreadPoolExecutor ejecutor() {
+        ThreadPoolExecutor c = cola;
+        if (c == null) {
+            synchronized (this) {
+                c = cola;
+                if (c == null) {
+                    int n = fotoProps.simultaneos();
+                    AtomicInteger numero = new AtomicInteger();
+                    c = new ThreadPoolExecutor(n, n, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+                        Thread t = new Thread(r, "analisis-foto-" + numero.incrementAndGet());
+                        t.setDaemon(true);
+                        return t;
+                    });
+                    c.allowCoreThreadTimeOut(true);
+                    cola = c;
+                }
+            }
+        }
+        return c;
+    }
+
+    // ── IA ───────────────────────────────────────────────────────────────────
+
+    private Guardado consultarIa(String hash, byte[] bytes, String mime, Instant recibida) {
         DatosFoto datos = extractor.extraer(bytes, mime,
                 generoRepository.findAll().stream().map(Genero::getDescripcion).sorted().toList(),
                 paisRepository.findAll().stream().map(Pais::getNombre).sorted().toList());
@@ -167,10 +378,11 @@ public class AnalisisFotoService {
         // El análisis ya se pagó: si falla el guardado en el historial, el borrador se devuelve igual
         Long id = null;
         try {
-            id = historial.guardar(hash, bytes, mime, datos, openAi.model());
+            id = historial.guardar(hash, bytes, mime, datos, openAi.model(), recibida);
         } catch (DataAccessException ex) {
             log.warn("No se pudo guardar el análisis en el historial: {}", ex.getClass().getSimpleName());
         }
+        quitarFallidos(hash); // si había fallado en la cola y después se analizó de a una
         return new Guardado(id, datos);
     }
 
@@ -220,6 +432,18 @@ public class AnalisisFotoService {
         return new BorradorLibroResponse(datos.titulo(), datos.paginas(),
                 datos.paginasFuente() == null ? null : datos.paginasFuente().name(),
                 cAutores, datos.sinAutor(), cEditoriales, cGeneros, advertencias, analisisId, reutilizado);
+    }
+
+    private void requerirConfigurado() {
+        if (!openAi.configurado()) {
+            throw new AnalisisFotoException(HttpStatus.SERVICE_UNAVAILABLE, "IA_NO_CONFIGURADA",
+                    "La carga por foto no está configurada en el servidor (faltan OPENAI_API_KEY u OPENAI_MODEL). "
+                            + "Podés cargar el libro manualmente.");
+        }
+    }
+
+    private static NotFoundException fallidoNoEncontrado() {
+        return new NotFoundException("Esa foto ya no está en la lista (se reintentó, se descartó o se reinició el servidor).");
     }
 
     private static NotFoundException noEncontrado() {

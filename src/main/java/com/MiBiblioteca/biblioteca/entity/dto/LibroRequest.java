@@ -59,6 +59,12 @@ public class LibroRequest {
      */
     private Long version;
 
+    /**
+     * Opcional, solo en el alta: el análisis de foto del que salió este libro.
+     * Lo marca como ya cargado (deja de estar pendiente en la cola de fotos).
+     */
+    private Long analisisFotoId;
+
     /** Opcional. Identificador único del borrador para que un doble envío no duplique el libro. */
     @Size(max = 64)
     @Pattern(regexp = "[A-Za-z0-9-]*", message = "clientRequestId inválido")
