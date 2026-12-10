@@ -48,6 +48,9 @@ public interface AnalisisFotoRepository extends JpaRepository<AnalisisFoto, Long
     @Query("update AnalisisFoto a set a.usado = :usado where a.idAnalisisFoto = :id")
     int marcarUsado(Long id, Instant usado);
 
+    /** Analizados que todavía no se convirtieron en libro. */
+    long countByIdLibroIsNull();
+
     @Modifying
     @Query("update AnalisisFoto a set a.idLibro = :idLibro where a.idAnalisisFoto = :id")
     int marcarCargado(Long id, Long idLibro);

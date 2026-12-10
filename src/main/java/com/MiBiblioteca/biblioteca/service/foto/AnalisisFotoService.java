@@ -254,16 +254,24 @@ public class AnalisisFotoService {
 
     /**
      * Pone la foto en la cola, salvo que ya esté en curso (devuelve false).
-     * Con la cola llena (tantas fotos como entran en el historial, o demasiados
-     * bytes esperando) se rechaza: si no, las primeras se podarían del
-     * historial antes de revisarlas.
+     * Tope: las que se analizan más las ya analizadas sin revisar no pasan de
+     * lo que entra en el historial. Si no, al podarlo se borrarían análisis
+     * pagados y todavía sin revisar (p. ej. se sube un estante, no se revisa,
+     * y se sube otro). También hay un tope de bytes esperando en memoria.
      */
     private boolean lanzar(String hash, byte[] bytes, String mime, Instant recibida) {
         if (analisisEnCurso.containsKey(hash)) return false;
-        if (analisisEnCurso.size() >= Math.max(1, fotoProps.historial())
-                || bytesEnCola.get() + bytes.length > MAX_BYTES_EN_COLA) {
+        int max = Math.max(1, fotoProps.historial());
+        int enCurso = analisisEnCurso.size();
+        long sinRevisar = contarSinRevisar();
+        if (enCurso + sinRevisar >= max) {
             throw new AnalisisFotoException(HttpStatus.TOO_MANY_REQUESTS, "COLA_LLENA",
-                    "Ya hay " + analisisEnCurso.size() + " fotos analizándose. Esperá a que terminen algunas y subí el resto.");
+                    "Ya hay " + (enCurso + sinRevisar) + " fotos sin revisar o analizándose, y entran " + max
+                            + ". Revisá y guardá algunas (o quitá las que no necesites) antes de subir más.");
+        }
+        if (bytesEnCola.get() + bytes.length > MAX_BYTES_EN_COLA) {
+            throw new AnalisisFotoException(HttpStatus.TOO_MANY_REQUESTS, "COLA_LLENA",
+                    "Ya hay " + enCurso + " fotos analizándose. Esperá a que terminen algunas y subí el resto.");
         }
         CompletableFuture<Guardado> nuevo = new CompletableFuture<>();
         if (analisisEnCurso.putIfAbsent(hash, nuevo) != null) return false;
@@ -278,6 +286,15 @@ public class AnalisisFotoService {
                     "El servidor se está reiniciando. Probá de nuevo en un momento.");
         }
         return true;
+    }
+
+    private long contarSinRevisar() {
+        try {
+            return historial.pendientes();
+        } catch (DataAccessException ex) {
+            log.warn("No se pudo contar los análisis sin revisar: {}", ex.getClass().getSimpleName());
+            return 0;
+        }
     }
 
     private void procesarEnCola(String hash, byte[] bytes, String mime, Instant recibida,

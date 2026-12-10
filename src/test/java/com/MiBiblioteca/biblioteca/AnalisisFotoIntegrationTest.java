@@ -499,6 +499,30 @@ class AnalisisFotoIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void elTopeCuentaTambienLasAnalizadasSinRevisar() throws Exception {
+        // Se subió un estante y no se revisó: 7 analizadas pendientes de cargar
+        OPENAI.responderSalida(SALIDA_RAYUELA);
+        for (int i = 0; i < 7; i++) analizar(jpegDistinto(i), "");
+
+        OPENAI.demorar(500);
+        for (int i = 7; i < 10; i++) { // 7 sin revisar + 3 en la cola = 10 (app.foto.historial de los tests)
+            encolar(jpegDistinto(i)).andExpect(status().isAccepted());
+        }
+        encolar(jpegDistinto(10))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("COLA_LLENA"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("sin revisar")));
+        esperarQueTermine();
+        // Ninguna se podó sin revisar
+        assertThat(contar("analisis_foto")).isEqualTo(10);
+
+        // Quitar una sin revisar (o guardar su libro) deja lugar
+        long unaPendiente = jdbc.queryForObject("select min(id_analisis_foto) from analisis_foto", Long.class);
+        mvc.perform(delete("/api/libros/analisis-foto/" + unaPendiente)).andExpect(status().isNoContent());
+        encolar(jpegDistinto(10)).andExpect(status().isAccepted());
+    }
+
+    @Test
     void alGuardarElLibroElAnalisisDejaDeEstarPendiente() throws Exception {
         OPENAI.responderSalida(SALIDA_RAYUELA);
         long a = analizar(jpegDistinto(1), "").get("analisisId").asLong();

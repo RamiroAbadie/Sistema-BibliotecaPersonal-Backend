@@ -100,6 +100,12 @@ public class HistorialAnalisisFoto {
         return id;
     }
 
+    /** Cuántos análisis del historial siguen pendientes de cargar. */
+    @Transactional(readOnly = true)
+    public long pendientes() {
+        return repository.countByIdLibroIsNull();
+    }
+
     /** Registra que con este análisis se guardó un libro (deja de estar pendiente). Si ya no está, no hace nada. */
     @Transactional
     public void marcarCargado(Long id, Long idLibro) {
